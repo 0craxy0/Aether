@@ -12,8 +12,61 @@ function A.charParts()
 end
 local charParts = A.charParts
 
-local state = { speed = 16, jump = 50, fov = 70, speedActive = false, jumpActive = false, anchored = false }
+local state = { speed = 16, jump = 50, fov = 70, fovActive = false, fovLock = false, zoomUnlock = false, speedActive = false, jumpActive = false, anchored = false, lockStats = false }
 A.state = state
+
+-- Event-driven stat lock: restores WalkSpeed / JumpPower immediately when a
+-- game script resets them (e.g. sprint/stun), with zero per-frame polling.
+local statConns = {}
+local applyingStats = false
+
+local function clearStatConns()
+	for _, c in ipairs(statConns) do c:Disconnect() end
+	table.clear(statConns)
+end
+
+local function bindStatLock()
+	clearStatConns()
+	if not state.lockStats then return end
+	local _, hum = charParts()
+	if not hum then return end
+	statConns[#statConns + 1] = hum:GetPropertyChangedSignal("WalkSpeed"):Connect(function()
+		if applyingStats or not (state.lockStats and state.speedActive) then return end
+		if hum.WalkSpeed ~= state.speed then
+			applyingStats = true
+			hum.WalkSpeed = state.speed
+			applyingStats = false
+		end
+	end)
+	statConns[#statConns + 1] = hum:GetPropertyChangedSignal("JumpPower"):Connect(function()
+		if applyingStats or not (state.lockStats and state.jumpActive) then return end
+		if hum.JumpPower ~= state.jump then
+			applyingStats = true
+			hum.UseJumpPower = true
+			hum.JumpPower = state.jump
+			applyingStats = false
+		end
+	end)
+end
+
+function A.setStatLock(on)
+	state.lockStats = on and true or false
+	if state.lockStats then
+		local _, hum = charParts()
+		if hum then
+			applyingStats = true
+			if state.speedActive then hum.WalkSpeed = state.speed end
+			if state.jumpActive then
+				hum.UseJumpPower = true
+				hum.JumpPower = state.jump
+			end
+			applyingStats = false
+		end
+		bindStatLock()
+	else
+		clearStatConns()
+	end
+end
 
 -- Anchor that survives a respawn ------------------------------------------------
 -- The old control was a button that flipped HumanoidRootPart.Anchored and forgot
@@ -53,18 +106,26 @@ end
 local function reapply()
 	local _, hum, root = charParts()
 	if not hum then return end
+	applyingStats = true
 	if state.speedActive then hum.WalkSpeed = state.speed end
 	if state.jumpActive then
 		hum.UseJumpPower = true
 		hum.JumpPower = state.jump
 	end
+	applyingStats = false
 	if state.anchored and root then root.Anchored = true end
+	if state.lockStats then bindStatLock() end
 end
 local charConn = LP.CharacterAdded:Connect(function()
+	clearStatConns()
 	task.wait(0.6)
 	reapply()
 end)
-onCleanup(function() charConn:Disconnect() end)
+onCleanup(function()
+	charConn:Disconnect()
+	clearStatConns()
+	if anchorConn then anchorConn:Disconnect(); anchorConn = nil end
+end)
 
 -- fly ---------------------------------------------------------
 local fly = { active = false, speed = 55, bv = nil, bg = nil, conn = nil }
@@ -88,9 +149,10 @@ function fly.start()
 	fly.bv = new("BodyVelocity", { MaxForce = Vector3.new(1e5, 1e5, 1e5), Velocity = Vector3.zero, Parent = root })
 	fly.bg = new("BodyGyro", { MaxTorque = Vector3.new(1e5, 1e5, 1e5), P = 12000, D = 700, Parent = root })
 
-	local cam = workspace.CurrentCamera
 	fly.conn = RunService.RenderStepped:Connect(function()
 		if not fly.bv or not fly.bv.Parent then return fly.stop() end
+		local cam = workspace.CurrentCamera
+		if not cam then return end
 		local dir = Vector3.zero
 		if UserInputService:IsKeyDown(Enum.KeyCode.W) then dir += cam.CFrame.LookVector end
 		if UserInputService:IsKeyDown(Enum.KeyCode.S) then dir -= cam.CFrame.LookVector end
@@ -105,10 +167,28 @@ end
 onCleanup(fly.stop)
 
 -- noclip ------------------------------------------------------
-local noclipConn
+local noclipConn, ncDescConn
 local ncSaved = {}
+local ncParts = {}
+local ncChar = nil
+
+local function cacheNoclipParts(c)
+	ncChar = c
+	table.clear(ncParts)
+	if ncDescConn then ncDescConn:Disconnect(); ncDescConn = nil end
+	if not c then return end
+	for _, p in ipairs(c:GetDescendants()) do
+		if p:IsA("BasePart") then ncParts[#ncParts + 1] = p end
+	end
+	ncDescConn = c.DescendantAdded:Connect(function(d)
+		if d:IsA("BasePart") then ncParts[#ncParts + 1] = d end
+	end)
+end
 
 local function restoreCollide()
+	if ncDescConn then ncDescConn:Disconnect(); ncDescConn = nil end
+	ncChar = nil
+	table.clear(ncParts)
 	for p in pairs(ncSaved) do
 		if p.Parent then pcall(function() p.CanCollide = true end) end
 		ncSaved[p] = nil
@@ -121,8 +201,12 @@ function A.setNoclip(on)
 	noclipConn = RunService.Stepped:Connect(function()
 		local c = LP.Character
 		if not c then return end
-		for _, p in ipairs(c:GetDescendants()) do
-			if p:IsA("BasePart") and p.CanCollide then
+		if c ~= ncChar then cacheNoclipParts(c) end
+		for i = #ncParts, 1, -1 do
+			local p = ncParts[i]
+			if not p.Parent then
+				table.remove(ncParts, i)
+			elseif p.CanCollide then
 				ncSaved[p] = true
 				p.CanCollide = false
 			end
@@ -208,6 +292,7 @@ function A.setAntiVoid(on)
 		if hum.FloorMaterial ~= Enum.Material.Air and root.Position.Y > voidFloor + 50 then
 			voidSafe = root.CFrame -- grounded and clear: worth coming back to
 		elseif voidSafe and root.Position.Y < voidFloor + 25 then
+			if A.guard and A.guard.expect then A.guard.expect(2) end
 			root.CFrame = voidSafe
 			root.AssemblyLinearVelocity = Vector3.zero
 			voidSafe = nil
@@ -248,5 +333,156 @@ function A.setNoParticles(on)
 		killedParticles = {}
 	end
 end
+onCleanup(function() A.setNoParticles(false) end)
+
+-- ctrl + click teleport ---------------------------------------
+local clickTpConn
+function A.setClickTp(on)
+	if clickTpConn then clickTpConn:Disconnect(); clickTpConn = nil end
+	if not on then return end
+	clickTpConn = UserInputService.InputBegan:Connect(function(i, gp)
+		if gp or i.UserInputType ~= Enum.UserInputType.MouseButton1 then return end
+		local ctrl = UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) or UserInputService:IsKeyDown(Enum.KeyCode.RightControl)
+		if ctrl and A.tpToCursor then A.tpToCursor() end
+	end)
+end
+onCleanup(function() A.setClickTp(false) end)
+
+-- gravity -----------------------------------------------------
+local savedGravity
+function A.setGravity(v)
+	local n = tonumber(v)
+	if not n then return end
+	if savedGravity == nil then savedGravity = workspace.Gravity end
+	workspace.Gravity = math.clamp(n, 0, 500)
+end
+onCleanup(function()
+	if savedGravity ~= nil then
+		pcall(function() workspace.Gravity = savedGravity end)
+		savedGravity = nil
+	end
+end)
+
+-- camera FOV lock & zoom unlock --------------------------------
+local fovPropConn, camSwapConn, applyingFov = nil, nil, false
+local savedMaxZoom = nil
+
+local function bindFovLock()
+	if fovPropConn then fovPropConn:Disconnect(); fovPropConn = nil end
+	if not state.fovLock then return end
+	local cam = workspace.CurrentCamera
+	if not cam then return end
+	applyingFov = true
+	cam.FieldOfView = state.fov
+	applyingFov = false
+	fovPropConn = cam:GetPropertyChangedSignal("FieldOfView"):Connect(function()
+		if applyingFov or not state.fovLock then return end
+		if cam.FieldOfView ~= state.fov then
+			applyingFov = true
+			cam.FieldOfView = state.fov
+			applyingFov = false
+		end
+	end)
+end
+
+function A.setFov(v)
+	local n = tonumber(v)
+	if not n then return end
+	state.fov = math.clamp(n, 40, 120)
+	state.fovActive = true
+	local cam = workspace.CurrentCamera
+	if cam then
+		applyingFov = true
+		cam.FieldOfView = state.fov
+		applyingFov = false
+	end
+end
+
+function A.setFovLock(on)
+	state.fovLock = on and true or false
+	if camSwapConn then camSwapConn:Disconnect(); camSwapConn = nil end
+	if state.fovLock then
+		bindFovLock()
+		camSwapConn = workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(bindFovLock)
+	elseif fovPropConn then
+		fovPropConn:Disconnect()
+		fovPropConn = nil
+	end
+end
+
+function A.setZoomUnlock(on)
+	state.zoomUnlock = on and true or false
+	if state.zoomUnlock then
+		if savedMaxZoom == nil then
+			pcall(function() savedMaxZoom = LP.CameraMaxZoomDistance end)
+		end
+		pcall(function() LP.CameraMaxZoomDistance = 1e5 end)
+	elseif savedMaxZoom ~= nil then
+		pcall(function() LP.CameraMaxZoomDistance = savedMaxZoom end)
+		savedMaxZoom = nil
+	end
+end
+
+onCleanup(function()
+	A.setFovLock(false)
+	A.setZoomUnlock(false)
+end)
+
+-- freecam -----------------------------------------------------
+local FC = { active = false, speed = 60, conn = nil, oldType = nil, yaw = 0, pitch = 0, pos = Vector3.zero, anchoredWas = false }
+A.freecam = FC
+
+function FC.stop()
+	if FC.conn then FC.conn:Disconnect(); FC.conn = nil end
+	local cam = workspace.CurrentCamera
+	if cam and FC.oldType then cam.CameraType = FC.oldType end
+	FC.oldType = nil
+	if not state.anchored then
+		local _, _, root = charParts()
+		if root and not FC.anchoredWas then root.Anchored = false end
+	end
+	FC.active = false
+end
+
+function FC.start()
+	if FC.conn then return end
+	local cam = workspace.CurrentCamera
+	if not cam then return notify("FreeCam", "no camera", "bad") end
+	FC.active = true
+	FC.oldType = cam.CameraType
+	cam.CameraType = Enum.CameraType.Scriptable
+	FC.pos = cam.CFrame.Position
+	local x, y = cam.CFrame:ToEulerAnglesYXZ()
+	FC.pitch, FC.yaw = x, y
+	local _, _, root = charParts()
+	FC.anchoredWas = root and root.Anchored or false
+	if root then root.Anchored = true end
+
+	FC.conn = RunService.RenderStepped:Connect(function(dt)
+		local c = workspace.CurrentCamera
+		if not c then return end
+		if UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2) then
+			local d = UserInputService:GetMouseDelta()
+			FC.yaw -= d.X * 0.004
+			FC.pitch = math.clamp(FC.pitch - d.Y * 0.004, -1.48, 1.48)
+		end
+		local rot = CFrame.fromEulerAnglesYXZ(FC.pitch, FC.yaw, 0)
+		local move = Vector3.zero
+		if not UserInputService:GetFocusedTextBox() then
+			if UserInputService:IsKeyDown(Enum.KeyCode.W) then move += rot.LookVector end
+			if UserInputService:IsKeyDown(Enum.KeyCode.S) then move -= rot.LookVector end
+			if UserInputService:IsKeyDown(Enum.KeyCode.A) then move -= rot.RightVector end
+			if UserInputService:IsKeyDown(Enum.KeyCode.D) then move += rot.RightVector end
+			if UserInputService:IsKeyDown(Enum.KeyCode.Space) or UserInputService:IsKeyDown(Enum.KeyCode.E) then move += Vector3.yAxis end
+			if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) or UserInputService:IsKeyDown(Enum.KeyCode.Q) then move -= Vector3.yAxis end
+		end
+		local mult = UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) and 2.5 or 1
+		if move.Magnitude > 0 then
+			FC.pos += move.Unit * (FC.speed * mult * math.min(dt, 0.05))
+		end
+		c.CFrame = CFrame.new(FC.pos) * rot
+	end)
+end
+onCleanup(FC.stop)
 onCleanup(function() A.setNoParticles(false) end)
 

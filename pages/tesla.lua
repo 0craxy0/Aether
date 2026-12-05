@@ -18,6 +18,8 @@ local CG, AP = TESLA.gas, TESLA.auto
 -- state of its own except for the widgets.
 local pT = makePage("Tesla", 5)
 
+local rebuildAttrs, rebuildSpots
+
 local sVeh = pT.section("Vehicle", 1)
 local vehLabel = label({
 	Text = "", TextColor3 = T.muted, TextSize = 11, TextWrapped = true,
@@ -63,7 +65,7 @@ local function attrKindText(e)
 	return tostring(e.name) .. " · " .. (e.kind == "attr" and "attribute" or "value")
 end
 
-function rebuildAttrs() -- luacheck: ignore
+rebuildAttrs = function()
 	for _, c in ipairs(attrHolder:GetChildren()) do
 		if not c:IsA("UIListLayout") then c:Destroy() end
 	end
@@ -253,8 +255,6 @@ button(sGas, "Scan gas values", "SCAN", function()
 end)
 
 -- ------------------------------------------------------------- auto-pilot --
-local rebuildSpots -- forward: the save button refreshes the list below
-
 local sAP = pT.section("Auto-pilot", 5)
 local pickToggle = toggle(sAP, "Middle-click to pick destination", false, function(v)
 	AP.enabled = v
@@ -297,7 +297,7 @@ local spotHolder = new("Frame", {
 	BackgroundTransparency = 1, Parent = sSpots,
 }, { new("UIListLayout", { Padding = UDim.new(0, 5), SortOrder = Enum.SortOrder.LayoutOrder }) })
 
-function rebuildSpots() -- luacheck: ignore
+rebuildSpots = function()
 	for _, c in ipairs(spotHolder:GetChildren()) do
 		if not c:IsA("UIListLayout") then c:Destroy() end
 	end
@@ -324,6 +324,8 @@ function rebuildSpots() -- luacheck: ignore
 			AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -9, 0.5, 0),
 			Size = UDim2.fromOffset(56, 20), Parent = row,
 		}, { new("UICorner", { CornerRadius = UDim.new(0, 5) }) })
+		go.MouseEnter:Connect(function() tween(go, 0.12, { BackgroundColor3 = T.accent }) end)
+		go.MouseLeave:Connect(function() tween(go, 0.12, { BackgroundColor3 = T.stroke }) end)
 		go.MouseButton1Click:Connect(function()
 			A.sfx("tap")
 			TESLA.driveTo(rec)

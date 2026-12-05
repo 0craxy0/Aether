@@ -15,6 +15,7 @@ end
 function A.tpToCursor()
 	local _, _, root = charParts()
 	local cam = workspace.CurrentCamera
+	if not cam then return end
 	local loc = UserInputService:GetMouseLocation()
 	local ray = cam:ScreenPointToRay(loc.X, loc.Y)
 	local hit = workspace:Raycast(ray.Origin, ray.Direction * 2000)
@@ -39,7 +40,12 @@ function A.hop()
 	end
 	local pool = {}
 	for _, s in ipairs(data.data or {}) do
-		if s.id ~= game.JobId and s.playing < s.maxPlayers then pool[#pool + 1] = s.id end
+		if type(s) == "table" and type(s.id) == "string" and s.id ~= game.JobId then
+			local playing, maxP = tonumber(s.playing), tonumber(s.maxPlayers)
+			if playing and maxP and playing < maxP then
+				pool[#pool + 1] = s.id
+			end
+		end
 	end
 	if #pool == 0 then return notify("Server hop", "no open servers", "bad") end
 	TeleportService:TeleportToPlaceInstance(game.PlaceId, pool[math.random(#pool)], LP)

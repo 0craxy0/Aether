@@ -17,7 +17,7 @@ local play
 
 local function voice(i)
 	local v = S.voices[i]
-	if v then return v end
+	if v and v.Parent then return v end
 	local ok, inst = pcall(function()
 		return new("Sound", {
 			Name = "AetherVoice", SoundId = VOICE, Volume = S.volume,

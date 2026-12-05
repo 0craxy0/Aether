@@ -45,23 +45,38 @@ local function forget(part)
 	end
 end
 
+local function readVel(part)
+	return part.AssemblyLinearVelocity
+end
+
+local function writeVel(part, vx, vy, vz)
+	part.AssemblyLinearVelocity = Vector3.new(vx, vy, vz)
+end
+
+local stale = {}
+
 function P.tick(dt)
 	local rate = workspace.Gravity * (P.pct / 100) * dt
+	local minS2 = P.minSpeed * P.minSpeed
+	local n = 0
 	for part in pairs(P.watched) do
 		local v
 		if part.Parent and not part.Anchored then
-			local ok, vel = pcall(function() return part.AssemblyLinearVelocity end)
+			local ok, vel = pcall(readVel, part)
 			if ok then v = vel end
 		end
-		if not v or v.Magnitude < P.minSpeed then
-			forget(part)
+		if not v or v:Dot(v) < minS2 then
+			n += 1
+			stale[n] = part
 		elseif rate > 0 then
 			-- one gravity step added back; pcall because a part can be destroyed
 			-- between the read and the write
-			pcall(function()
-				part.AssemblyLinearVelocity = Vector3.new(v.X, v.Y + rate, v.Z)
-			end)
+			pcall(writeVel, part, v.X, v.Y + rate, v.Z)
 		end
+	end
+	for i = 1, n do
+		forget(stale[i])
+		stale[i] = nil
 	end
 end
 

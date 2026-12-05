@@ -78,18 +78,25 @@ local function drift(dt)
 	end
 	D.rest = false
 	for _, it in ipairs(D.items) do
-		local b = it.follow and it.follow.Position or it.base
-		it.obj.Position = UDim2.new(
-			b.X.Scale, b.X.Offset + ox * it.depth,
-			b.Y.Scale, b.Y.Offset + oy * it.depth
-		)
+		if it.obj.Parent then
+			local b = it.follow and it.follow.Position or it.base
+			it.obj.Position = UDim2.new(
+				b.X.Scale, b.X.Offset + ox * it.depth,
+				b.Y.Scale, b.Y.Offset + oy * it.depth
+			)
+		end
 	end
 end
 
 local conn = RunService.Heartbeat:Connect(function(dt)
-	-- nothing to drift while the panel is behind the hide key
+	-- nothing to drift while the panel is behind the hide key; park layers once so
+	-- reopening does not jump from a stale offset or stale previous position
 	local win = A.window
-	if win and not (win.Visible and win.GroupTransparency < 0.98) then return end
+	if win and not (win.Visible and win.GroupTransparency < 0.98) then
+		D.cx, D.cy, D.ix, D.iy, D.px, D.py = 0, 0, 0, 0, nil, nil
+		park()
+		return
+	end
 	drift(math.min(dt, 1 / 30))
 end)
 onCleanup(function() conn:Disconnect() end)

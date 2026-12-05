@@ -30,6 +30,7 @@ local CFG = {
 local now = os.clock
 local calls = {}    -- { t, dir, name, args }
 local changes = {}  -- { t, delta, from, to }
+local conns = {}
 local running = true
 
 -- Running it twice is easy to do by accident, and two samplers print every change
@@ -127,6 +128,7 @@ local function noisy(name)
 end
 
 local function record(dir, name, args, count)
+	if not running then return nil end
 	if noisy(name) then
 		skipped = skipped + 1
 		return nil
@@ -161,12 +163,14 @@ local hooked = false
 pcall(function()
 	local old
 	old = hookmetamethod(game, "__namecall", function(self, ...)
-		local method = getnamecallmethod()
-		if method == "FireServer" or method == "InvokeServer" then
-			local n = select("#", ...)
-			local entry = record("→", self.Name, { ... }, n)
-			if entry and looksInteresting(self.Name) then
-				print(string.format("[MoneyHook] → %s(%s)", self.Name, entry.args))
+		if running then
+			local method = getnamecallmethod()
+			if method == "FireServer" or method == "InvokeServer" then
+				local n = select("#", ...)
+				local entry = record("→", self.Name, { ... }, n)
+				if entry and looksInteresting(self.Name) then
+					print(string.format("[MoneyHook] → %s(%s)", self.Name, entry.args))
+				end
 			end
 		end
 		return old(self, ...)
@@ -183,7 +187,8 @@ do
 		for _, inst in ipairs(list) do
 			if inst:IsA("RemoteEvent") then
 				watched = watched + 1
-				inst.OnClientEvent:Connect(function(...)
+				conns[#conns + 1] = inst.OnClientEvent:Connect(function(...)
+					if not running then return end
 					local n = select("#", ...)
 					local entry = record("←", inst.Name, { ... }, n)
 					if entry and looksInteresting(inst.Name) then
@@ -235,10 +240,14 @@ task.spawn(function()
 	while running do
 		task.wait(0.1)
 		local v = money.get()
-		if v ~= last then
-			changes[#changes + 1] = { t = now(), delta = v - last, from = last, to = v }
-			explain(v - last, last, v)
-			last = v
+		if type(v) == "number" then
+			if type(last) == "number" and v ~= last then
+				changes[#changes + 1] = { t = now(), delta = v - last, from = last, to = v }
+				explain(v - last, last, v)
+				last = v
+			elseif last == nil then
+				last = v
+			end
 		end
 	end
 end)
@@ -248,7 +257,11 @@ end)
 local module = {
 	setRemote = function(name) CFG.valueName = tostring(name) end,
 	clear = function() calls, changes = {}, {} end,
-	stop = function() running = false end,
+	stop = function()
+		running = false
+		for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
+		conns = {}
+	end,
 	summary = function()
 		print(string.format("[MoneyHook] %s = %s · %d call(s) seen · %d change(s)",
 			money.label, tostring(money.get()), #calls, #changes))

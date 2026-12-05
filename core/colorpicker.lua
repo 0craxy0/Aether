@@ -178,16 +178,26 @@ function A.colorPicker(parent, name, defaultColor, onChanged, legacyNames)
 	-- state -------------------------------------------------------
 	local h, s, v = Color3.toHSV(defaultColor)
 	local current = defaultColor
+	local lastEmitAt = 0
 
-	local function emit(apply)
+	local function emit(mode)
 		current = Color3.fromHSV(h, s, v)
 		swatch.BackgroundColor3 = current
 		hexLabel.Text = hexOf(current)
+		if not hexBox:IsFocused() then hexBox.Text = hexLabel.Text end
 		rgbLabel.Text = rgbOf(current)
 		square.BackgroundColor3 = Color3.fromHSV(h, 1, 1)
 		cursor.Position = UDim2.fromScale(s, 1 - v)
 		hCursor.Position = UDim2.fromScale(h, 0.5)
-		if apply == false then return end
+		if mode == false then return end
+		if mode == "drag" then
+			local now = os.clock()
+			if now - lastEmitAt < 1 / 30 then return end
+			lastEmitAt = now
+			if onChanged then pcall(onChanged, current) end
+			return
+		end
+		lastEmitAt = os.clock()
 		if onChanged then pcall(onChanged, current) end
 		if A.touch then A.touch() end
 	end
@@ -203,7 +213,7 @@ function A.colorPicker(parent, name, defaultColor, onChanged, legacyNames)
 	-- dragging ----------------------------------------------------
 	local yOff = pointerOffset() -- nil only if the runtime could not be measured
 
-	local function follow(target, onMove)
+	local function follow(target, onMove, onRelease)
 		local dragging = false
 
 		local function raw(p)
@@ -236,40 +246,50 @@ function A.colorPicker(parent, name, defaultColor, onChanged, legacyNames)
 			end
 		end
 
-		local function apply(p)
+		local function apply(p, drag)
 			if dragging and yOff == nil then learn(p) end
 			local x, y = raw(p)
-			onMove(clamp01(x), clamp01(y))
+			onMove(clamp01(x), clamp01(y), drag)
 		end
 
 		target.InputBegan:Connect(function(i)
 			if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
 				dragging = true
-				apply(i.Position) -- the input's own position, same source the sliders use
+				apply(i.Position, true) -- the input's own position, same source the sliders use
 			end
 		end)
-		UIS.InputChanged:Connect(function(i)
+		local c1 = UIS.InputChanged:Connect(function(i)
 			if dragging and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
-				apply(i.Position)
+				apply(i.Position, true)
 			end
 		end)
-		UIS.InputEnded:Connect(function(i)
+		local c2 = UIS.InputEnded:Connect(function(i)
 			if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
-				if dragging then sfx("tap") end
-				dragging = false
+				if dragging then
+					sfx("tap")
+					dragging = false
+					if onRelease then onRelease() end
+				end
 			end
 		end)
+		local function cleanup() c1:Disconnect(); c2:Disconnect() end
+		row.Destroying:Connect(cleanup)
+		if A.onCleanup then A.onCleanup(cleanup) end
 	end
 
-	follow(hit, function(x, y)
+	follow(hit, function(x, y, drag)
 		s = x
 		v = 1 - y
-		emit()
+		emit(drag and "drag" or true)
+	end, function()
+		emit(true)
 	end)
 
-	follow(hueHit, function(x)
-		h = x % 1
-		emit()
+	follow(hueHit, function(x, _, drag)
+		h = math.clamp(x, 0, 0.9999)
+		emit(drag and "drag" or true)
+	end, function()
+		emit(true)
 	end)
 
 	-- open / close ------------------------------------------------

@@ -88,14 +88,8 @@ local function selectPage(name)
 		tween(page.btn, 0.25, { BackgroundTransparency = on and 0.82 or 1, BackgroundColor3 = T.accent })
 	end
 	-- scroll the sidebar so the tab we just switched to is inside the viewport.
-	-- Look the button up from the page list: the loop above scopes `page` to
-	-- itself, and reaching for it out here is a nil index at load time.
-	for _, page in pairs(pages) do
-		if page.btn.Text == name then
-			if A.revealTab then pcall(A.revealTab, page.btn) end
-			break
-		end
-	end
+	local targetPage = pages[name]
+	if targetPage and A.revealTab then pcall(A.revealTab, targetPage.btn) end
 	A.refreshPages(name)
 end
 A.selectPage = selectPage
@@ -122,7 +116,7 @@ function A.makePage(name, order)
 	-- its own scale: kept out of uiScales so window rescaling never fights the entrance
 	local pageScale = new("UIScale", { Parent = scroll })
 
-	local page = { btn = btn, scroll = scroll, bar = bar, sections = {}, scale = pageScale }
+	local page = { btn = btn, scroll = scroll, bar = bar, sections = {}, sectionPairs = {}, scale = pageScale }
 
 	function page.section(title, sectionOrder)
 		local sec = new("Frame", { Size = UDim2.new(1, 0, 0, 26), BackgroundTransparency = 1, LayoutOrder = sectionOrder * 2, Parent = scroll })
@@ -137,7 +131,7 @@ function A.makePage(name, order)
 		local holder = new("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = sectionOrder * 2 + 1, Parent = scroll }, {
 			new("UIListLayout", { Padding = UDim.new(0, 5), SortOrder = Enum.SortOrder.LayoutOrder }),
 		})
-		page.sections[#page.sections + 1] = holder
+		page.sections[#page.sections + 1] = holder; page.sectionPairs[#page.sectionPairs + 1] = { header = sec, holder = holder }
 		return holder
 	end
 

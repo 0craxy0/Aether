@@ -23,7 +23,7 @@ local KB = {
 	bindings = {},     -- bind name -> { clear }, so a key can only belong to one row
 	binds = { ["Fly"] = "Toggle fly", ["Aimbot"] = "Toggle aimbot", ["Silent aim"] = "Toggle silent aim", ["Kill aura"] = "Toggle kill aura" },
 }
-for i, n in ipairs({ "Fly", "Aimbot", "Silent aim", "Kill aura", "Player ESP", "Noclip", "Infinite jump", "Fullbright", "Remove fog", "Disable particles", "Anti-AFK", "Auto-execute on teleport", "Infinite cold gas" }) do
+for i, n in ipairs({ "Fly", "Aimbot", "Silent aim", "Kill aura", "Player ESP", "FreeCam", "Custom crosshair", "Noclip", "Infinite jump", "Lock stats", "Anti-void", "Anti-fling", "Fullbright", "Remove fog", "Disable particles", "Anti-AFK", "Auto-execute on teleport", "Infinite cold gas" }) do
 	KB.index[n] = i
 end
 KB.opts = { sliderRelease = true }
@@ -205,7 +205,6 @@ function A.slider(parent, name, min, max, default, onChanged)
 		if dragging then
 			if not KB.opts.sliderRelease then
 				pcall(onChanged, value)
-				if A.touch then A.touch() end
 			end
 			return
 		end
@@ -226,10 +225,14 @@ function A.slider(parent, name, min, max, default, onChanged)
 		end
 	end)
 
+	local initialized = false
 	local function set(v, silent)
 		v = tonumber(v) or default
 		if freeNext then acc = v else acc = math.clamp(v, min, max) end
-		value = math.floor(acc + 0.5)
+		local nextVal = math.floor(acc + 0.5)
+		if initialized and nextVal == value then return end
+		initialized = true
+		value = nextVal
 		local a = math.clamp((value - min) / span, 0, 1)
 		tween(fill, 0.08, { Size = UDim2.fromScale(a, 1) })
 		tween(knob, 0.08, { Position = UDim2.fromScale(a, 0.5) })
@@ -426,7 +429,7 @@ local function closeDropdowns()
 end
 A.closeDropdowns = closeDropdowns
 
-UserInputService.InputBegan:Connect(function(i)
+local ddConn = UserInputService.InputBegan:Connect(function(i)
 	if i.UserInputType ~= Enum.UserInputType.MouseButton1 and i.UserInputType ~= Enum.UserInputType.Touch then return end
 	for d in pairs(openDropdowns) do
 		if d.isOpen() then
@@ -438,6 +441,7 @@ UserInputService.InputBegan:Connect(function(i)
 		end
 	end
 end)
+if A.onCleanup then A.onCleanup(function() ddConn:Disconnect() end) end
 
 function A.dropdown(parent, name, options, default, onChanged)
 	local r = new("Frame", { Size = UDim2.new(1, 0, 0, 34), BackgroundColor3 = T.raised, BackgroundTransparency = 0.35, BorderSizePixel = 0, ClipsDescendants = true, Parent = parent })
@@ -484,7 +488,10 @@ function A.dropdown(parent, name, options, default, onChanged)
 		tween(caret, 0.18, { Rotation = v and 180 or 0 }, Enum.EasingStyle.Quint)
 	end
 
+	local validOpt = {}
+	for _, opt in ipairs(options) do validOpt[opt] = true end
 	local function choose(opt, silent)
+		if opt == nil or not validOpt[opt] then return end
 		sel.Text = opt
 		if open then setOpen(false) end
 		if onChanged then pcall(onChanged, opt) end
@@ -604,7 +611,14 @@ function A.keybind(parent, name, default)
 		end
 		listening = false
 		tween(b, 0.15, { BackgroundColor3 = T.stroke })
-		apply(i.KeyCode.Name)
+		local kc = i.KeyCode
+		if kc == Enum.KeyCode.Escape or kc == Enum.KeyCode.Backspace or kc == Enum.KeyCode.Delete then
+			apply(nil)
+		elseif kc ~= Enum.KeyCode.Unknown then
+			apply(kc.Name)
+		else
+			b.Text = key or "—"
+		end
 		if A.touch then A.touch() end
 		-- cleared last and on the next frame: the dispatcher in tail/keybinds.lua is
 		-- connected after this handler, so it must still see the capture as active
@@ -616,7 +630,7 @@ function A.keybind(parent, name, default)
 	A.onCleanup(function() conn:Disconnect() end)
 
 	apply(default)
-	register(r, name, function(v) apply(v) end, function() return key end)
+	register(r, name, function(v) apply(v) end, function() return key or "" end)
 	registry[#registry].reset = function() apply(default) end
 	return { get = function() return key end, row = r, conn = conn }
 end

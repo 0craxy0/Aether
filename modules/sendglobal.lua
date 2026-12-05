@@ -161,13 +161,21 @@ end
 
 -- cash -----------------------------------------------------------------------
 
-local CASH_PATTERN = "cash|coin|money|token|credit|balance"
+local CASH_WORDS = { "cash", "coin", "money", "token", "credit", "balance" }
+
+local function looksLikeCash(name)
+	local low = tostring(name or ""):lower()
+	for _, word in ipairs(CASH_WORDS) do
+		if low:find(word, 1, true) then return true end
+	end
+	return false
+end
 
 function SG.cash()
 	local ls = LP:FindFirstChild("leaderstats")
 	if ls then
 		for _, v in ipairs(ls:GetChildren()) do
-			if v:IsA("ValueBase") and type(v.Value) == "number" and v.Name:lower():find(CASH_PATTERN) then
+			if v:IsA("ValueBase") and type(v.Value) == "number" and looksLikeCash(v.Name) then
 				SG.cashPath = "leaderstats." .. v.Name
 				return v.Value
 			end
@@ -176,7 +184,7 @@ function SG.cash()
 	local ok, attrs = pcall(function() return LP:GetAttributes() end)
 	if ok and type(attrs) == "table" then
 		for name, value in pairs(attrs) do
-			if type(value) == "number" and name:lower():find(CASH_PATTERN) then
+			if type(value) == "number" and looksLikeCash(name) then
 				SG.cashPath = "@" .. name
 				return value
 			end
@@ -237,6 +245,7 @@ end)
 local function stand(pos, lift)
 	local _, _, root = charParts()
 	if not root then return false, "no character" end
+	if A.guard and A.guard.expect then A.guard.expect(2) end
 	root.CFrame = CFrame.new(pos + Vector3.new(0, lift or SG.lift, 0))
 	root.AssemblyLinearVelocity = Vector3.zero
 	root.AssemblyAngularVelocity = Vector3.zero

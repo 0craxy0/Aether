@@ -196,7 +196,7 @@ function A.revealTab(btn)
 	end
 end
 
-UserInputService.InputChanged:Connect(function(i)
+local sbConn1 = UserInputService.InputChanged:Connect(function(i)
 	if i.UserInputType == Enum.UserInputType.MouseWheel then
 		-- window space: AbsolutePosition starts at the topbar, the pointer does not
 		local m = UserInputService:GetMouseLocation()
@@ -225,7 +225,7 @@ sidebar.InputBegan:Connect(function(i)
 	end
 end)
 
-UserInputService.InputEnded:Connect(function(i)
+local sbConn2 = UserInputService.InputEnded:Connect(function(i)
 	if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
 		SBS.dragging = false
 	end
@@ -239,7 +239,7 @@ do
 			dragging, startPos, origin = true, i.Position, window.Position; EL.grab(window.Position, window.AbsoluteSize)
 		end
 	end)
-	UserInputService.InputChanged:Connect(function(i)
+	local dragConn1 = UserInputService.InputChanged:Connect(function(i)
 		if not dragging then return end
 		if i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch then
 			local d = i.Position - startPos
@@ -247,11 +247,20 @@ do
 			shadow.Position = window.Position
 		end
 	end)
-	UserInputService.InputEnded:Connect(function(i)
+	local dragConn2 = UserInputService.InputEnded:Connect(function(i)
 		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
 			dragging = false
 		end
 	end)
+	if A.onCleanup then
+		A.onCleanup(function()
+			if SBS.conn then SBS.conn:Disconnect(); SBS.conn = nil end
+			sbConn1:Disconnect()
+			sbConn2:Disconnect()
+			dragConn1:Disconnect()
+			dragConn2:Disconnect()
+		end)
+	end
 end
 
 A.shadow, A.window, A.header, A.closeBtn = shadow, window, header, closeBtn

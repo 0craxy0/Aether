@@ -105,24 +105,44 @@ local function magnetStep(dt)
 	local wp, ws = window.AbsolutePosition, window.AbsoluteSize
 	local m = UserInputService:GetMouseLocation()
 	-- pointer is in window space, the control in AbsolutePosition space
-	m = Vector2.new(m.X, m.Y - (A.guiInset or 0))
-	if m.X < wp.X - 48 or m.X > wp.X + ws.X + 48 or m.Y < wp.Y - 48 or m.Y > wp.Y + ws.Y + 48 then return end
+	local mx, my = m.X, m.Y - (A.guiInset or 0)
+	if mx < wp.X - 48 or mx > wp.X + ws.X + 48 or my < wp.Y - 48 or my > wp.Y + ws.Y + 48 then
+		for _, it in ipairs(M.items) do
+			if it.ox ~= 0 or it.oy ~= 0 then
+				it.ox, it.oy = 0, 0
+				if it.obj.Parent then it.obj.Position = it.base end
+			end
+		end
+		return
+	end
 	local k = 1 - math.exp(-dt * 14)
 	for _, it in ipairs(M.items) do
 		local o = it.obj
 		if o.Parent then
-			local p, s = o.AbsolutePosition, o.AbsoluteSize
-			local dx, dy = m.X - (p.X + s.X / 2), m.Y - (p.Y + s.Y / 2)
-			local dist = math.sqrt(dx * dx + dy * dy)
 			local tx, ty = 0, 0
-			if dist < it.radius and dist > 0.01 then
-				local pull = (1 - dist / it.radius) * it.strength
-				tx, ty = dx / dist * pull, dy / dist * pull
+			local s = o.AbsoluteSize
+			if o.Visible and s.X > 0 and s.Y > 0 then
+				local p = o.AbsolutePosition
+				local dx, dy = mx - (p.X + s.X * 0.5), my - (p.Y + s.Y * 0.5)
+				local r = it.radius
+				local d2 = dx * dx + dy * dy
+				if d2 < r * r and d2 > 0.0001 then
+					local dist = math.sqrt(d2)
+					local pull = (1 - dist / r) * it.strength
+					tx, ty = dx / dist * pull, dy / dist * pull
+				end
 			end
-			it.ox += (tx - it.ox) * k
-			it.oy += (ty - it.oy) * k
-			local b = it.base
-			o.Position = UDim2.new(b.X.Scale, b.X.Offset + it.ox, b.Y.Scale, b.Y.Offset + it.oy)
+			if tx == 0 and ty == 0 and math.abs(it.ox) < 0.01 and math.abs(it.oy) < 0.01 then
+				if it.ox ~= 0 or it.oy ~= 0 then
+					it.ox, it.oy = 0, 0
+					o.Position = it.base
+				end
+			else
+				it.ox += (tx - it.ox) * k
+				it.oy += (ty - it.oy) * k
+				local b = it.base
+				o.Position = UDim2.new(b.X.Scale, b.X.Offset + it.ox, b.Y.Scale, b.Y.Offset + it.oy)
+			end
 		end
 	end
 end

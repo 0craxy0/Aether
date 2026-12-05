@@ -72,8 +72,9 @@ function EL.release()
 	EL.simulating = true
 	local conn
 	conn = RunService.Heartbeat:Connect(function(dt)
-		if EL.token ~= id then
+		if EL.token ~= id or not screen.Parent then
 			conn:Disconnect()
+			EL.simulating = false
 			return
 		end
 		dt = math.min(dt, 1 / 30)
@@ -110,5 +111,13 @@ function A.clampPos(pos, size)
 	local cx = math.clamp(vp.X * pos.X.Scale + pos.X.Offset, hx, math.max(vp.X - hx, hx))
 	local cy = math.clamp(vp.Y * pos.Y.Scale + pos.Y.Offset, hy, math.max(vp.Y - hy, hy))
 	return UDim2.new(pos.X.Scale, cx - vp.X * pos.X.Scale, pos.Y.Scale, cy - vp.Y * pos.Y.Scale)
+end
+
+if A.onCleanup then
+	A.onCleanup(function()
+		EL.token += 1
+		EL.active = false
+		EL.simulating = false
+	end)
 end
 

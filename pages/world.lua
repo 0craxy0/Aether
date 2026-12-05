@@ -93,9 +93,15 @@ end)
 slider(sHl, "Highlight range", 50, 3000, 300, function(v) W.maxDist = v end)
 slider(sHl, "Max highlighted", 4, 80, 24, function(v) W.maxObjects = v end)
 
+-- atmosphere ---------------------------------------------------------------------
+
+local sAtm = pW.section("Time of day", 3)
+toggle(sAtm, "Lock time of day", false, W.setTimeLock)
+slider(sAtm, "Clock time", 0, 24, 14, W.setTime)
+
 -- server -------------------------------------------------------------------------
 
-local sInfo = pW.section("This server", 3)
+local sInfo = pW.section("This server", 4)
 local infoLbl = label({
 	Text = "", TextColor3 = T.muted, TextSize = 11, TextWrapped = true,
 	Size = UDim2.new(1, 0, 0, 96), Parent = sInfo,

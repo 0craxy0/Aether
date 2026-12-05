@@ -35,12 +35,17 @@ end
 -- first token is the command, the rest is one argument. Names have spaces in
 -- them ("the pads"), so the remainder is not split further; quotes are accepted
 -- for the rare name that starts with something else.
-local function split(line)
+local function split(line, allowBare)
 	line = tostring(line or ""):gsub("^%s+", "")
 	if line == "" then return nil end
 	local p = CM.prefix
-	if #p > 0 and line:sub(1, #p) ~= p then return nil end
-	line = line:sub(#p + 1)
+	if #p > 0 then
+		if line:sub(1, #p) == p then
+			line = line:sub(#p + 1)
+		elseif not allowBare then
+			return nil
+		end
+	end
 	local head, rest = line:match("^(%S+)%s*(.*)$")
 	if not head then return nil end
 	rest = rest:gsub("%s+$", "")
@@ -163,15 +168,70 @@ end)
 def("ws", ";ws <n>", "walk speed", function(arg)
 	local n = tonumber(arg)
 	if not n then return false, "ws needs a number" end
-	setRow("WalkSpeed", math.clamp(math.floor(n), 16, 500))
-	return true, "walk speed " .. math.floor(n)
+	local v = math.clamp(math.floor(n), 16, 500)
+	setRow("WalkSpeed", v)
+	return true, "walk speed " .. v
 end)
+defs.speed = defs.ws
 
 def("jp", ";jp <n>", "jump power", function(arg)
 	local n = tonumber(arg)
 	if not n then return false, "jp needs a number" end
-	setRow("JumpPower", math.clamp(math.floor(n), 50, 500))
-	return true, "jump power " .. math.floor(n)
+	local v = math.clamp(math.floor(n), 50, 500)
+	setRow("JumpPower", v)
+	return true, "jump power " .. v
+end)
+
+def("fov", ";fov <n>", "camera field of view", function(arg)
+	local n = tonumber(arg)
+	if not n then return false, "fov needs a number" end
+	local v = math.clamp(math.floor(n), 40, 120)
+	setRow("Field of view", v)
+	return true, "fov " .. v
+end)
+
+def("fovlock", ";fovlock [on|off]", "lock camera field of view", function(arg)
+	local want = arg == "on" and true or arg == "off" and false or nil
+	local ok, why = flip("Lock FOV", want)
+	return ok, ok and (on("Lock FOV") and "FOV locked" or "FOV unlocked") or why
+end)
+
+def("zoom", ";zoom [on|off]", "unlock maximum camera zoom distance", function(arg)
+	local want = arg == "on" and true or arg == "off" and false or nil
+	local ok, why = flip("Unlock camera zoom", want)
+	return ok, ok and (on("Unlock camera zoom") and "camera zoom unlocked" or "camera zoom restored") or why
+end)
+
+def("grav", ";grav <n>", "workspace gravity", function(arg)
+	local n = tonumber(arg)
+	if not n then return false, "grav needs a number" end
+	local v = math.clamp(math.floor(n), 0, 400)
+	setRow("Gravity", v)
+	return true, "gravity " .. v
+end)
+defs.gravity = defs.grav
+
+def("freecam", ";freecam", "toggle free camera", function()
+	local ok, why = flip("FreeCam")
+	return ok, ok and (on("FreeCam") and "freecam on" or "freecam off") or why
+end)
+
+def("crosshair", ";crosshair", "toggle custom crosshair", function()
+	local ok, why = flip("Custom crosshair")
+	return ok, ok and (on("Custom crosshair") and "crosshair on" or "crosshair off") or why
+end)
+
+def("rejoin", ";rejoin", "rejoin this server", function()
+	if not A.rejoin then return false, "rejoin unavailable" end
+	A.rejoin()
+	return true, "rejoining..."
+end)
+defs.rj = defs.rejoin
+
+def("hop", ";hop", "hop to another public server", function()
+	if not A.hop then return false, "server hop unavailable" end
+	A.hop()
+	return true, "hopping..."
 end)
 
 def("infjump", ";infjump", "toggle infinite jump", function()
@@ -183,6 +243,93 @@ def("noclip", ";noclip", "toggle noclip", function()
 	local ok, why = flip("Noclip")
 	return ok, ok and (on("Noclip") and "noclip on" or "noclip off") or why
 end)
+
+def("flyspeed", ";flyspeed <n>", "set fly speed (10-400)", function(arg)
+	local n = tonumber(arg)
+	if not n then return false, "flyspeed needs a number" end
+	local v = math.clamp(math.floor(n), 10, 400)
+	if not setRow("Fly speed", v) and A.fly then A.fly.speed = v end
+	return true, "fly speed " .. v
+end)
+
+def("statlock", ";statlock [on|off]", "lock WalkSpeed and JumpPower against game resets", function(arg)
+	local want = arg == "on" and true or arg == "off" and false or nil
+	local ok, why = flip("Lock stats", want)
+	return ok, ok and (on("Lock stats") and "stat lock on" or "stat lock off") or why
+end)
+
+def("esp", ";esp [on|off]", "toggle player ESP", function(arg)
+	local want = arg == "on" and true or arg == "off" and false or nil
+	local ok, why = flip("Player ESP", want)
+	return ok, ok and (on("Player ESP") and "ESP on" or "ESP off") or why
+end)
+
+def("fb", ";fb [on|off]", "toggle fullbright", function(arg)
+	local want = arg == "on" and true or arg == "off" and false or nil
+	local ok, why = flip("Fullbright", want)
+	return ok, ok and (on("Fullbright") and "fullbright on" or "fullbright off") or why
+end)
+
+def("time", ";time <0-24|off>", "lock or release time of day", function(arg)
+	if arg == "" or arg:lower() == "off" then
+		local ok, why = flip("Lock time of day", false)
+		return ok, ok and "time of day unlocked" or why
+	end
+	local n = tonumber(arg)
+	if not n then return false, "time needs 0-24 or off" end
+	local v = math.clamp(n, 0, 24)
+	setRow("Clock time", v)
+	flip("Lock time of day", true)
+	return true, "clock time locked to " .. v
+end)
+
+def("antivoid", ";antivoid [on|off]", "toggle anti-void", function(arg)
+	local want = arg == "on" and true or arg == "off" and false or nil
+	local ok, why = flip("Anti-void", want)
+	return ok, ok and (on("Anti-void") and "anti-void on" or "anti-void off") or why
+end)
+
+def("antifling", ";antifling [on|off]", "toggle anti-fling", function(arg)
+	local want = arg == "on" and true or arg == "off" and false or nil
+	local ok, why = flip("Anti-fling", want)
+	return ok, ok and (on("Anti-fling") and "anti-fling on" or "anti-fling off") or why
+end)
+
+def("antisit", ";antisit [on|off]", "prevent forced sitting on seats", function(arg)
+	local want = arg == "on" and true or arg == "off" and false or nil
+	local ok, why = flip("Anti-sit", want)
+	return ok, ok and (on("Anti-sit") and "anti-sit on" or "anti-sit off") or why
+end)
+
+def("spectate", ";spectate <player|off>", "spectate a player or return camera to yourself", function(arg)
+	local cam = workspace.CurrentCamera
+	if not cam then return false, "no camera" end
+	if arg == "" or arg:lower() == "off" or arg:lower() == "me" then
+		if A.stopSpectate then
+			A.stopSpectate()
+		else
+			local _, hum = A.charParts()
+			if hum then cam.CameraSubject = hum end
+		end
+		return true, "camera restored"
+	end
+	local want = arg:lower()
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= LP and (plr.Name:lower():find(want, 1, true) or plr.DisplayName:lower():find(want, 1, true)) then
+			if A.spectate then
+				local ok, why = A.spectate(plr)
+				if not ok then return false, why or (plr.Name .. " has no character") end
+				return true, "spectating " .. plr.Name
+			end
+			local hum = plr.Character and plr.Character:FindFirstChildOfClass("Humanoid")
+			if not hum then return false, plr.Name .. " has no character" end
+			cam.CameraSubject = hum
+			return true, "spectating " .. plr.Name
+		end
+	end
+	return false, "no player matching " .. arg
+end)
+defs.spec = defs.spectate
 
 -- both forms, because "toggle" is right until you forget which way it was
 def("anchor", ";anchor | ;unanchor", "hold your position through a respawn", function()
@@ -231,6 +378,25 @@ def("panic", ";panic", "reset and unload", function()
 		if type(A.unload) == "function" then pcall(A.unload) end
 	end
 	return false -- the hub is gone; nothing left to toast with
+end)
+
+def("unload", ";unload", "cleanly unload Aether without resetting", function()
+	if type(A.unload) == "function" then pcall(A.unload) end
+	return false
+end)
+
+def("refresh", ";refresh | ;re", "respawn your character", function()
+	local _, hum = A.charParts()
+	if not hum then return false, "no character" end
+	hum.Health = 0
+	return true, "respawning..."
+end)
+defs.re = defs.refresh
+
+def("clicktp", ";clicktp [on|off]", "toggle Ctrl+Click teleport", function(arg)
+	local want = arg == "on" and true or arg == "off" and false or nil
+	local ok, why = flip("Ctrl+Click teleport", want)
+	return ok, ok and (on("Ctrl+Click teleport") and "click tp on" or "click tp off") or why
 end)
 
 def("cmds", ";cmds", "this list", function()
@@ -315,8 +481,8 @@ function CM.run(name, arg)
 end
 
 -- one line, from either source. Returns ok, message.
-function CM.line(line)
-	local name, arg = split(line)
+function CM.line(line, allowBare)
+	local name, arg = split(line, allowBare)
 	if not name then return false, "commands start with " .. CM.prefix end
 	local now = os.clock()
 	if now - CM.lastAt < 0.15 then return false, nil end -- a held Enter is not a queue

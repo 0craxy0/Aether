@@ -17,6 +17,7 @@ slider(sChar, "JumpPower", 50, 500, 50, function(v)
 		hum.JumpPower = v
 	end
 end)
+toggle(sChar, "Lock stats", false, A.setStatLock)
 
 local sChar2 = pChar.section("Behaviour", 2)
 toggle(sChar2, "Infinite jump", false, A.setInfJump)
@@ -37,6 +38,7 @@ else
 	-- Off by default: it cannot tell an attacker from the game teleporting you
 	-- after a win, and it will fight the second one.
 	toggle(sChar3, "Anti-teleport", false, function(v) guard.setTeleport(v) end)
+	toggle(sChar3, "Anti-sit", false, function(v) guard.setSit(v) end)
 	button(sChar3, "Panic: reset and unload", "PANIC", function() guard.panic() end)
 end
 

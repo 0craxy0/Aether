@@ -40,6 +40,7 @@ local function retire(card)
 end
 
 function A.notify(title, body, kind)
+	if not screen or not screen.Parent then return end
 	local accent = kind == "bad" and T.bad or kind == "good" and T.good or T.accent
 
 	-- make room before building the new card, so the ceiling is never exceeded

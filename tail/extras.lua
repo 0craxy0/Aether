@@ -13,12 +13,14 @@ local COLORS = {
 }
 
 local function cornerHit(tol)
+	if not A.loadingDone then return nil end
 	local target = window
-	if not window.Visible then
-		if not UI.active then return nil end
+	if not (window.Visible and window.GroupTransparency < 0.95) then
+		if not (UI.active and UI.active.frame.Visible and UI.active.frame.GroupTransparency < 0.95) then return nil end
 		target = UI.active.frame
 	end
 	local vp = screen.AbsoluteSize
+	if vp.X <= 0 or vp.Y <= 0 then return nil end
 	local p, s = target.AbsolutePosition, target.AbsoluteSize
 	local left, right = p.X <= tol, p.X + s.X >= vp.X - tol
 	local top, bottom = p.Y <= tol, p.Y + s.Y >= vp.Y - tol

@@ -25,6 +25,7 @@ local FILES = {
 	{ "modules/filter.lua" },
 	{ "modules/character.lua" }, -- walk speed, noclip, anti-afk: every shelf
 	{ "modules/esp.lua" },
+	{ "modules/crosshair.lua" },
 	{ "modules/actions.lua" },
 	{ "modules/waypoints.lua" }, -- saved positions, persisted in A.extra
 	{ "modules/world.lua" }, -- find/highlight/low graphics/server info
@@ -65,9 +66,9 @@ local FILES = {
 
 -- bumped whenever a push changes behaviour. Printed on load and shown in the
 -- window header, so "am I on the new build?" is a fact instead of a guess.
-local BUILD = "2026-11-08.84"
+local BUILD = "2026-12-05.85"
 -- monotonic: the updater compares rev, never the date string
-local REV = 84
+local REV = 85
 
 -- opt-in, for chasing a stale copy: set getgenv().AetherFresh = true before
 -- executing and every file is fetched with a unique URL, bypassing every cache
@@ -130,7 +131,7 @@ A.place = game.PlaceId
 local forced = getgenv and getgenv().AetherGame
 local forcedFor = getgenv and getgenv().AetherGameFor
 local key
-if (forced == "arsenal" or forced == "tesla" or forced == "universal") and forcedFor == A.place then
+if (forced == "arsenal" or forced == "tesla" or forced == "sendglobal" or forced == "universal") and forcedFor == A.place then
 	key = forced
 else
 	if forced and getgenv then
@@ -146,7 +147,7 @@ A.profile = key
 -- re-validated against this host before it is ever executed (see
 -- modules/actions.lua - another script in the executor can write to getgenv).
 A.source = BASE .. "main.lua"
-getgenv().AetherSource = A.source
+if getgenv then getgenv().AetherSource = A.source end
 print("[Aether] build " .. BUILD .. (FRESH and " (fresh fetch)" or ""))
 
 -- ---------------------------------------------------------------- loading ---
@@ -415,7 +416,7 @@ local function fetchTimed(path, timeout)
 	-- was really "somewhere between 8 and 9" and a fast load could not be timed
 	-- at all - the stall readout below had the same one-second floor
 	local until_ = os.clock() + timeout
-	while not done and os.clock() < until_ do task.wait(0.03) end
+	while not done and os.clock() < until_ do task.wait(0.015) end
 	if done and type(src) == "string" then return src end
 	return nil, why or ("no answer in " .. tostring(timeout) .. "s")
 end
@@ -427,7 +428,7 @@ end
 -- needs as soon as the load begins, and the sequential loop below picks each
 -- answer up as it reaches it. In turn that was ~40 x 120ms; overlapped it is
 -- ~10 x 120ms, and the files still run in exactly the order FILES lists them.
-local POOL = 4 -- in flight at once; the raw endpoint starts refusing past ~8
+local POOL = 6 -- in flight at once; the raw endpoint starts refusing past ~8
 
 local prefetch, queue, qnext = {}, {}, 0
 
@@ -469,7 +470,7 @@ local function awaitSlot(path, timeout)
 	local until_ = os.clock() + timeout
 	while not slot.done do
 		if os.clock() > until_ then return nil, "no answer in " .. tostring(timeout) .. "s" end
-		task.wait(0.03)
+		task.wait(0.015)
 	end
 	return slot.src, slot.why
 end
@@ -650,6 +651,7 @@ for _, path in ipairs(loadPaths) do
 			src = fresh
 			sizes[path] = #src
 			fn, compileErr = loadstring(fresh, "@" .. path)
+			if fn then task.spawn(cacheWrite, path, fresh) end
 		end
 	end
 	if not fn then
@@ -693,5 +695,21 @@ if loading then pcall(loading.done, A.afterLoad) end
 if fromCache > 0 then
 	task.delay(1.5, function()
 		if A.updater and A.updater.checkNow then pcall(A.updater.checkNow) end
+	end)
+end
+
+-- Prune stale Aether/cache/<old_rev> folders off the load thread so disk usage
+-- stays bounded across updates.
+if cacheUsable and type(listfiles) == "function" and type(delfolder) == "function" then
+	task.delay(3, function()
+		local ok, entries = pcall(listfiles, "Aether/cache")
+		if not ok or type(entries) ~= "table" then return end
+		local keep = tostring(REV)
+		for _, entry in ipairs(entries) do
+			local revName = tostring(entry):match("([^/\\]+)$")
+			if revName and revName:match("^%d+$") and revName ~= keep then
+				pcall(delfolder, "Aether/cache/" .. revName)
+			end
+		end
 	end)
 end

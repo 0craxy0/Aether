@@ -28,7 +28,10 @@ function A.setAccent(c)
 			tween(l.obj, 0.25, { [prop] = c })
 		end
 	end
-	if A.activeTab then A.selectPage(A.activeTab) end
+	if A.activeTab and A.pages and A.pages[A.activeTab] then
+		local active = A.pages[A.activeTab]
+		tween(active.btn, 0.2, { TextColor3 = c, BackgroundColor3 = c })
+	end
 end
 
 -- config save / load (replaces the placeholders from modules/actions.lua) --
@@ -153,9 +156,17 @@ local pSet = A.makePage("Settings", 8)
 A.pageSettings = pSet -- tail/updater.lua adds the Update section to it
 
 local sLook = pSet.section("Appearance", 1)
-A.colorPicker(sLook, "Accent color", ACCENTS.Blue or Color3.fromHex("0A84FF"), function(c)
+local accentPicker = A.colorPicker(sLook, "Accent color", ACCENTS.Blue or Color3.fromHex("0A84FF"), function(c)
 	A.setAccent(c)
 end, ACCENTS)
+dropdown(sLook, "Accent preset", { "Blue", "Teal", "Green", "Purple", "Pink", "Orange", "Red" }, "Blue", function(name)
+	local c = ACCENTS[name]
+	if c and accentPicker and accentPicker.set then
+		accentPicker.set(c)
+	elseif c then
+		A.setAccent(c)
+	end
+end)
 
 local sCfg = pSet.section("Config", 2)
 toggle(sCfg, "Auto-save on change", true, function(v) A.autoSave = v end)
@@ -173,6 +184,23 @@ button(sCfg, "Copy config", "COPY", function()
 		A.copy(encoded)
 	else
 		notify("Config", tostring(encoded), "bad")
+	end
+end)
+local importBox
+importBox = input(sCfg, "Import config (JSON)", "Paste config JSON and press Enter", function(raw)
+	local txt = tostring(raw or ""):gsub("^%s+", ""):gsub("%s+$", "")
+	if txt == "" then return end
+	local okDec, data = pcall(function() return HttpService:JSONDecode(txt) end)
+	if not okDec or type(data) ~= "table" then
+		return notify("Config", "invalid JSON", "bad")
+	end
+	local applied, why = A.applyConfig(data)
+	if applied then
+		importBox.set("")
+		if A.flushConfig then pcall(A.flushConfig) end
+		notify("Config", "imported and applied", "good")
+	else
+		notify("Config", tostring(why), "bad")
 	end
 end)
 button(sCfg, "Reset all settings", "RESET", function()
@@ -202,7 +230,10 @@ end)
 local PROFILE_DIR = "Aether/profiles"
 
 local function cleanName(name)
-	return tostring(name or ""):gsub("^%s+", ""):gsub("%s+$", "")
+	local s = tostring(name or ""):gsub("^%s+", ""):gsub("%s+$", "")
+	s = s:gsub("[/\\:*?\"<>|]", ""):gsub("%.%.+", ".")
+	if s == "." or s == ".." then return "" end
+	return s
 end
 
 local function profilePath(name)
@@ -238,6 +269,7 @@ end
 
 function A.loadProfile(name)
 	name = cleanName(name)
+	if name == "" then return false, "name is empty" end
 	if not (has.readfile and has.isfile and isfile(profilePath(name))) then
 		return false, "no profile named " .. name
 	end
@@ -250,6 +282,7 @@ end
 
 function A.deleteProfile(name)
 	name = cleanName(name)
+	if name == "" then return false, "name is empty" end
 	if type(delfile) ~= "function" then return false, "delfile unsupported" end
 	local ok, err = pcall(delfile, profilePath(name))
 	return ok, ok and ("deleted " .. name) or tostring(err)
@@ -306,7 +339,7 @@ local sCmd = pSet.section("Commands", 6)
 local cmdBox
 cmdBox = input(sCmd, "Run a command", ";tp shop", function(v)
 	if v == "" then return end
-	pcall(A.cmd.line, v)
+	pcall(A.cmd.line, v, true)
 	-- cleared on purpose: the field is a prompt, not a history, and a persisted
 	-- command would replay itself the next time config loaded
 	cmdBox.set("")

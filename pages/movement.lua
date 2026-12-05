@@ -25,6 +25,8 @@ slider(sFlyCfg, "Fly speed", 10, 400, 55, function(v) fly.speed = v end)
 
 local sMove2 = pMove.section("Teleport", 2)
 button(sMove2, "Teleport to cursor", "GO", A.tpToCursor)
+toggle(sMove2, "Ctrl+Click teleport", false, A.setClickTp)
+slider(sMove2, "Gravity", 0, 400, 196, A.setGravity)
 -- Was a button that flipped Anchored and forgot about it, so a reset left you
 -- falling with the button still claiming to be on. A.setAnchor keeps the intent.
 toggle(sMove2, "Anchor position", false, function(v) A.setAnchor(v) end)
@@ -59,7 +61,8 @@ rebuild = function()
 	local _, _, root = charParts()
 	local here = root and root.Position
 	for _, w in ipairs(WP.list()) do
-		local pos = Vector3.new(w.x, w.y, w.z)
+		if type(w) ~= "table" or not (tonumber(w.x) and tonumber(w.y) and tonumber(w.z)) then continue end
+		local pos = Vector3.new(tonumber(w.x), tonumber(w.y), tonumber(w.z))
 		local row = A.rowBaseRaw(sWp, 40)
 		row.Name = "wpRow"
 

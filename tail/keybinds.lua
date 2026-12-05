@@ -1,11 +1,16 @@
 local A = ...
-local KB, keybinds, registry = A.KB, A.keybinds, A.registry
+local KB, keybinds = A.KB, A.keybinds
 local UserInputService, RunService, onCleanup = A.UserInputService, A.RunService, A.onCleanup
 
 -- extra overlay mappings (tail/keylist.lua reads KB.binds[module] -> bind name)
 KB.binds["Noclip"] = "Toggle noclip"
 KB.binds["Player ESP"] = "Toggle ESP"
 KB.binds["Fullbright"] = "Toggle fullbright"
+KB.binds["FreeCam"] = "Toggle freecam"
+KB.binds["Custom crosshair"] = "Toggle crosshair"
+KB.binds["Anti-void"] = "Toggle anti-void"
+KB.binds["Anti-fling"] = "Toggle anti-fling"
+KB.binds["Lock stats"] = "Toggle stat lock"
 -- Tesla shelf only: without this the cold-gas row appeared in the overlay with
 -- no key next to it, because the module had no entry pointing at its bind row
 KB.binds["Infinite cold gas"] = "Toggle cold gas"
@@ -19,6 +24,11 @@ A.keybind(sKeys, "Toggle kill aura")
 A.keybind(sKeys, "Toggle noclip", "N")
 A.keybind(sKeys, "Toggle ESP")
 A.keybind(sKeys, "Toggle fullbright")
+A.keybind(sKeys, "Toggle freecam")
+A.keybind(sKeys, "Toggle crosshair")
+A.keybind(sKeys, "Toggle anti-void")
+A.keybind(sKeys, "Toggle anti-fling")
+A.keybind(sKeys, "Toggle stat lock")
 -- vehicle shelf only: the rows do not exist on Arsenal, so neither do the binds
 if A.Tesla then
 	A.keybind(sKeys, "Toggle cold gas")
@@ -30,14 +40,11 @@ A.keybind(sKeys2, "Toggle UI", "RightShift")
 A.keybind(sKeys2, "Teleport to cursor")
 A.keybind(sKeys2, "Panic (reset + unload)", "End")
 
--- flips a toggle through the registry (fires its callback like a click) --
+-- flips a toggle through A.setToggle (O(1) setter lookup, fires callback like a click) --
 local function flip(widgetName)
 	return function()
-		for _, e in ipairs(registry) do
-			if e.name == widgetName and e.save and e.load then
-				e.load(not e.save())
-				return
-			end
+		if A.setToggle then
+			A.setToggle(widgetName, not (KB.active[widgetName] or false))
 		end
 	end
 end
@@ -50,17 +57,15 @@ local actions = {
 	["Toggle noclip"] = flip("Noclip"),
 	["Toggle ESP"] = flip("Player ESP"),
 	["Toggle fullbright"] = flip("Fullbright"),
+	["Toggle freecam"] = flip("FreeCam"),
+	["Toggle crosshair"] = flip("Custom crosshair"),
+	["Toggle anti-void"] = flip("Anti-void"),
+	["Toggle anti-fling"] = flip("Anti-fling"),
+	["Toggle stat lock"] = flip("Lock stats"),
 	["Toggle UI"] = function() if A.toggleUI then A.toggleUI() end end,
 	["Teleport to cursor"] = function() A.tpToCursor() end,
 	["Panic (reset + unload)"] = function() if A.guard then A.guard.panic() end end,
-	["Toggle cold gas"] = function()
-		for _, e in ipairs(A.registry) do
-			if e.name == "Infinite cold gas" and e.load and e.save then
-				e.load(not e.save())
-				return
-			end
-		end
-	end,
+	["Toggle cold gas"] = flip("Infinite cold gas"),
 	["Toggle auto-pilot"] = function() if A.Tesla then A.Tesla.auto.toggle() end end,
 }
 

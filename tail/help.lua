@@ -45,8 +45,7 @@ local tipText = new("TextLabel", {
 	Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, Parent = tip,
 })
 
-local hideAt = 0
-local shown = false
+local shown, hideToken = false, 0
 
 local function hide()
 	shown = false
@@ -68,9 +67,9 @@ local function place(anchor)
 end
 
 local function show(anchor, text)
+	hideToken += 1
 	tipText.Text = text
 	shown = true
-	hideAt = math.huge -- only a MouseLeave ends it
 	tip.Visible = true
 	-- AutomaticSize lands a frame later than the text does, so the first fit is
 	-- a guess and the second one is the truth
@@ -82,22 +81,36 @@ end
 
 local function hideSoon()
 	if not shown then return end
-	hideAt = os.clock() + 0.12
+	hideToken += 1
+	local id = hideToken
+	task.delay(0.12, function()
+		if hideToken == id and shown then hide() end
+	end)
 end
 
-task.spawn(function()
-	while layer.Parent do
-		task.wait(0.05)
-		if shown and os.clock() > hideAt then hide() end
-	end
-end)
-
 -- badge ----------------------------------------------------------------------
+local rowIndex = nil
 local function labelledRow(name)
+	if not rowIndex then
+		rowIndex = {}
+		for _, e in ipairs(A.registry) do
+			if e.name and e.row and not rowIndex[e.name] then
+				local lbl = e.row:FindFirstChildWhichIsA("TextLabel", true)
+				if lbl and lbl.Text ~= "" then
+					rowIndex[e.name] = { row = e.row, lbl = lbl }
+				end
+			end
+		end
+	end
+	local hit = rowIndex[name]
+	if hit then return hit.row, hit.lbl end
 	for _, e in ipairs(A.registry) do
 		if e.name == name and e.row then
 			local lbl = e.row:FindFirstChildWhichIsA("TextLabel", true)
-			if lbl and lbl.Text ~= "" then return e.row, lbl end
+			if lbl and lbl.Text ~= "" then
+				rowIndex[name] = { row = e.row, lbl = lbl }
+				return e.row, lbl
+			end
 		end
 	end
 	return nil
@@ -156,7 +169,12 @@ local ENTRIES = {
 	["Anchor position"] = "Freezes you where you stand, and stays frozen after a respawn instead of being forgotten on the reset.",
 	["Anti-fling"] = "Another script spins you or throws you: the spin is cancelled and your speed is capped. Nothing legitimate moves a character that way.",
 	["Anti-teleport"] = "Puts you back if something moves you more than a few studs in one frame. Off by default - it cannot tell a griefer from the game doing it on purpose, and everything in the hub that moves you is exempted.",
+	["Anti-sit"] = "Immediately clears Humanoid.Sit whenever a seat or script tries to force you to sit down.",
 	["Anti-void"] = "Catches you when you fall out of the map and puts you back on the nearest floor you can stand on.",
+	["Lock stats"] = "Event-driven WalkSpeed and JumpPower lock: immediately restores your slider values whenever a game script resets them.",
+	["Lock FOV"] = "Holds the camera's Field of View at your slider value even when sprinting, aiming, or respawning.",
+	["Unlock camera zoom"] = "Raises CameraMaxZoomDistance so you can zoom all the way out, and restores the game's limit when turned off.",
+	["Lock time of day"] = "Holds Lighting.ClockTime at the chosen hour and restores the map's original clock time when switched off.",
 	["Low graphics"] = "Stops particles, trails, beams, smoke, fire and sparkles, hides decals and textures, and zeroes the two lighting environment scales. Fog and shadows belong to the two rows above this one.",
 	["Highlight range"] = "How far from the camera a part can be and still get a box drawn round it.",
 	["Max highlighted"] = "Ceiling on how many objects are boxed at once. The nearest matches win, the rest are ignored until something nearer leaves range.",

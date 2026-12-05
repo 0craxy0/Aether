@@ -112,7 +112,8 @@ local function showBar(lbl)
 
 	bar.Visible = true
 	bar.BackgroundTransparency = 0
-	bar.Position = UDim2.fromOffset(x + w / 2, textTop + lbl.TextSize * 1.02)
+	-- screen has IgnoreGuiInset = true while AbsolutePosition is inset-relative
+	bar.Position = UDim2.fromOffset(x + w / 2, textTop + (A.guiInset or 0) + lbl.TextSize * 1.02)
 	-- pixels, not scale: UDim2.new(w, 0, ...) would read w as a fraction of the
 	-- screen, which drew the underline across the whole viewport
 	bar.Size = UDim2.fromOffset(0, THICK)
@@ -125,7 +126,7 @@ local cache, cacheAt = {}, 0
 local function reachable(d)
 	local p = d.Parent
 	while p and p ~= screen do
-		if not p.Visible then return false end
+		if p:IsA("GuiObject") and not p.Visible then return false end
 		p = p.Parent
 	end
 	return p == screen
@@ -133,7 +134,7 @@ end
 
 local function refreshCache()
 	cacheAt = os.clock()
-	cache = {}
+	table.clear(cache)
 	for _, d in ipairs(screen:GetDescendants()) do
 		if (d:IsA("TextLabel") or d:IsA("TextButton")) and d.Visible and d.TextTransparency < 0.98 then
 			local text = d.Text
@@ -199,11 +200,18 @@ local function tick(dt)
 	end
 end
 
-local conn = RunService.Heartbeat:Connect(function(dt) tick(math.min(dt, 1 / 20)) end)
+local conn = nil
 
 function TTS.set(on)
 	TTS.enabled = on and true or false
-	if not TTS.enabled then clearHover() end
+	if TTS.enabled then
+		if not conn then
+			conn = RunService.Heartbeat:Connect(function(dt) tick(math.min(dt, 1 / 20)) end)
+		end
+	else
+		if conn then conn:Disconnect(); conn = nil end
+		clearHover()
+	end
 end
 
 -- first run prompt ------------------------------------------------------------
@@ -325,7 +333,7 @@ end
 TTS.row = toggle(A.sUI4, "Read text aloud", false, TTS.set)
 
 onCleanup(function()
-	conn:Disconnect()
+	if conn then conn:Disconnect(); conn = nil end
 	if bar.Parent then bar:Destroy() end
 	if TTS.modal then TTS.modal = nil end
 end)

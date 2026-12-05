@@ -26,6 +26,19 @@ local SA_FIND = {
 }
 local saParams = RaycastParams.new()
 saParams.FilterType = Enum.RaycastFilterType.Exclude
+local saFilter, saPartList = {}, {}
+
+local function saBlocked(caster, target)
+	if caster and target then
+		saFilter[1], saFilter[2] = caster, target
+	elseif caster or target then
+		saFilter[1], saFilter[2] = caster or target, nil
+	else
+		saFilter[1], saFilter[2] = nil, nil
+	end
+	saParams.FilterDescendantsInstances = saFilter
+	return saParams
+end
 
 local function saTrackFriend(plr)
 	task.spawn(function()
@@ -53,22 +66,23 @@ local function saPickPart(c, cam, origin)
 	local torso = c:FindFirstChild("UpperTorso") or c:FindFirstChild("Torso") or c:FindFirstChild("HumanoidRootPart")
 	if mode == "Head" then return head or torso end
 	if mode == "Torso" or mode == "Mixed" then return torso or head end
-	local list = {}
+	table.clear(saPartList)
 	for _, n in ipairs(AIM_PARTS) do
 		local p = c:FindFirstChild(n)
-		if p then list[#list + 1] = p end
+		if p then saPartList[#saPartList + 1] = p end
 	end
-	if #list == 0 then return nil end
-	if mode == "Random" then return list[(SA.randIdx - 1) % #list + 1] end
+	if #saPartList == 0 then return nil end
+	if mode == "Random" then return saPartList[(SA.randIdx - 1) % #saPartList + 1] end
 	local best, bestD
-	for _, p in ipairs(list) do
+	for _, p in ipairs(saPartList) do
 		local sp, on = cam:WorldToViewportPoint(p.Position)
 		if on and sp.Z > 0 then
-			local d = (Vector2.new(sp.X, sp.Y) - origin).Magnitude
+			local dx, dy = sp.X - origin.X, sp.Y - origin.Y
+			local d = dx * dx + dy * dy
 			if not bestD or d < bestD then best, bestD = p, d end
 		end
 	end
-	return best or list[1]
+	return best or saPartList[1]
 end
 
 local function saEvaluate(plr, cam, origin, ignoreFov)
@@ -81,8 +95,11 @@ local function saEvaluate(plr, cam, origin, ignoreFov)
 	if s.teamCheck and LP.Team ~= nil and plr.Team == LP.Team then return nil end
 	if s.ffCheck and c:FindFirstChildOfClass("ForceField") then return nil end
 	if s.friendCheck and SA.friends[plr] then return nil end
-	local dist = (root.Position - cam.CFrame.Position).Magnitude
-	if dist > s.maxDist then return nil end
+	local camPos = cam.CFrame.Position
+	local off = root.Position - camPos
+	local dist2 = off:Dot(off)
+	if dist2 > s.maxDist * s.maxDist then return nil end
+	local dist = math.sqrt(dist2)
 	local part = saPickPart(c, cam, origin)
 	if not part then return nil end
 	local sp, on = cam:WorldToViewportPoint(part.Position)
@@ -91,13 +108,7 @@ local function saEvaluate(plr, cam, origin, ignoreFov)
 	local d2 = (screenPos - origin).Magnitude
 	if not ignoreFov and d2 > s.fov and not TF.black[plr.UserId] then return nil end
 	if s.wallCheck then
-		-- nil in this list is not "ignore nothing", it is an argument error on the
-		-- next Raycast: LP.Character is nil for the frame or two after a respawn
-		local ignore = {}
-		if LP.Character then ignore[#ignore + 1] = LP.Character end
-		ignore[#ignore + 1] = c
-		saParams.FilterDescendantsInstances = ignore
-		if workspace:Raycast(cam.CFrame.Position, part.Position - cam.CFrame.Position, saParams) then return nil end
+		if workspace:Raycast(camPos, part.Position - camPos, saBlocked(LP.Character, c)) then return nil end
 	end
 	local metric = d2
 	if s.priority == "Distance" then metric = dist
@@ -132,7 +143,8 @@ function SA.aimPos()
 	if not part or not part.Parent then
 		-- the cached part was destroyed under us (respawn, ragdoll re-parent): look
 		-- it up again on the same character rather than silently not aiming
-		part = saPickPart(c, workspace.CurrentCamera, SA.origin or Vector2.zero) or c:FindFirstChild("HumanoidRootPart")
+		local cam = workspace.CurrentCamera
+		part = (cam and saPickPart(c, cam, SA.origin or Vector2.zero)) or c:FindFirstChild("HumanoidRootPart")
 	end
 	if not part or not part.Parent then return nil end
 	local pos = part.Position
@@ -188,7 +200,7 @@ end
 
 function SA.install()
 	if SA.installed then return true end
-	if not (hookmetamethod and getnamecallmethod and checkcaller) then return false end
+	if not (getgenv and hookmetamethod and getnamecallmethod and checkcaller) then return false end
 	if getgenv().AetherSAHooked then SA.installed = true; return true end
 	local wrap = newcclosure or function(f) return f end
 
@@ -249,7 +261,7 @@ function SA.stop()
 		if SA[k] then pcall(function() SA[k]:Remove() end); SA[k] = nil end
 	end
 	SA.target = nil
-	if getgenv().AetherSA == SA then getgenv().AetherSA = nil end
+	if getgenv and getgenv().AetherSA == SA then getgenv().AetherSA = nil end
 end
 
 function SA.start()
@@ -258,7 +270,7 @@ function SA.start()
 		notify("Silent aim", "needs hookmetamethod / checkcaller", "bad")
 		return false
 	end
-	SA.mouse = LP:GetMouse()
+	pcall(function() SA.mouse = LP:GetMouse() end)
 	getgenv().AetherSA = SA
 	SA.active = true
 
@@ -279,6 +291,9 @@ function SA.start()
 		SA.text.Font = 2
 		SA.text.Color = Color3.new(1, 1, 1)
 	end
+
+	local lastInfo = ""
+	local INFO_OFF = Vector2.new(0, 14)
 
 	SA.conn = RunService.RenderStepped:Connect(function()
 		local cam = workspace.CurrentCamera
@@ -315,13 +330,23 @@ function SA.start()
 			SA.dot.Visible = s.targetDot and newT ~= nil and not uiHitCircle(newT.screen, 4)
 			SA.text.Visible = s.targetInfo and newT ~= nil and not uiHitBox(newT.screen.X - 90, newT.screen.Y + 8, 180, 18)
 			if newT then
-				SA.line.From = origin
-				SA.line.To = newT.screen
-				SA.line.Color = T.good
-				SA.dot.Position = newT.screen
-				SA.dot.Color = T.good
-				SA.text.Position = newT.screen + Vector2.new(0, 14)
-				SA.text.Text = string.format("%s  [%dm]  %d hp", newT.plr.Name, math.floor(newT.dist), math.floor(newT.hum.Health))
+				if SA.line.Visible then
+					SA.line.From = origin
+					SA.line.To = newT.screen
+					SA.line.Color = T.good
+				end
+				if SA.dot.Visible then
+					SA.dot.Position = newT.screen
+					SA.dot.Color = T.good
+				end
+				if SA.text.Visible then
+					SA.text.Position = newT.screen + INFO_OFF
+					local info = string.format("%s  [%dm]  %d hp", newT.plr.Name, math.floor(newT.dist), math.floor(newT.hum.Health))
+					if info ~= lastInfo then
+						lastInfo = info
+						SA.text.Text = info
+					end
+				end
 			end
 		end
 	end)

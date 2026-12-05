@@ -34,8 +34,15 @@ function WP.count()
 end
 
 function WP.find(name)
-	for _, w in ipairs(store()) do
+	local list = store()
+	for _, w in ipairs(list) do
 		if w.name == name then return w end
+	end
+	local lower = tostring(name or ""):lower()
+	if lower ~= "" then
+		for _, w in ipairs(list) do
+			if type(w.name) == "string" and w.name:lower() == lower then return w end
+		end
 	end
 	return nil
 end
@@ -76,11 +83,13 @@ end
 function WP.go(name)
 	local w = WP.find(name)
 	if not w then return false, "no waypoint " .. tostring(name) end
+	local x, y, z = tonumber(w.x), tonumber(w.y), tonumber(w.z)
+	if not (x and y and z) then return false, "corrupt waypoint coordinates" end
 	local _, _, root = charParts()
 	if not root then return false, "no character" end
 	-- tell anti-teleport (when it is on) that this jump was ours
 	if A.guard and A.guard.expect then A.guard.expect(2) end
-	root.CFrame = CFrame.new(Vector3.new(w.x, w.y, w.z) + Vector3.new(0, 2, 0))
+	root.CFrame = CFrame.new(Vector3.new(x, y, z) + Vector3.new(0, 2, 0))
 	root.AssemblyLinearVelocity = Vector3.zero
 	root.AssemblyAngularVelocity = Vector3.zero
 	return true
@@ -89,5 +98,7 @@ end
 function WP.position(name)
 	local w = WP.find(name)
 	if not w then return nil end
-	return Vector3.new(w.x, w.y, w.z)
+	local x, y, z = tonumber(w.x), tonumber(w.y), tonumber(w.z)
+	if not (x and y and z) then return nil end
+	return Vector3.new(x, y, z)
 end

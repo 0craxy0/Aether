@@ -59,7 +59,7 @@ do
 			if EL and EL.grab then pcall(EL.grab, win.Position, win.AbsoluteSize) end
 		end
 	end)
-	UIS.InputChanged:Connect(function(i)
+	local cMove = UIS.InputChanged:Connect(function(i)
 		if not dragging then return end
 		if i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch then
 			local d = i.Position - startPos
@@ -69,12 +69,19 @@ do
 			if A.shadow then A.shadow.Position = pos end
 		end
 	end)
-	UIS.InputEnded:Connect(function(i)
+	local cEnd = UIS.InputEnded:Connect(function(i)
 		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
 			if dragging and EL and EL.release then pcall(EL.release) end
 			dragging = false
 		end
 	end)
+	local function dropDrag()
+		dragging = false
+		cMove:Disconnect()
+		cEnd:Disconnect()
+	end
+	cover.Destroying:Connect(dropDrag)
+	onCleanup(dropDrag)
 end
 
 local column = new("Frame", {

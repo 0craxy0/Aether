@@ -101,49 +101,90 @@ closeBtn.MouseButton1Click:Connect(A.toggleUI)
 -- search: filters rows by name, jumps to the first page that has a match --
 -- A count sits in the right of the field, because "the page went blank" and
 -- "nothing matched" look identical otherwise.
+local searchClear = A.new("TextButton", {
+	Text = "×", Font = A.FONT.bold, TextSize = 13, TextColor3 = T.muted,
+	BackgroundTransparency = 1, AutoButtonColor = false, Visible = false,
+	AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -6, 0.5, 0),
+	Size = UDim2.fromOffset(18, 18), Parent = A.search,
+})
+searchClear.MouseEnter:Connect(function() tween(searchClear, 0.12, { TextColor3 = T.text }) end)
+searchClear.MouseLeave:Connect(function() tween(searchClear, 0.12, { TextColor3 = T.muted }) end)
+searchClear.MouseButton1Click:Connect(function()
+	searchBox.Text = ""
+	sfx("tap", 0.7)
+end)
+
 local searchHits = label({
 	Text = "", TextColor3 = T.muted, TextSize = 10, RichText = false,
-	AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0.5, 0),
-	Size = UDim2.fromOffset(66, 14), TextXAlignment = Enum.TextXAlignment.Right,
+	AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -26, 0.5, 0),
+	Size = UDim2.fromOffset(54, 14), TextXAlignment = Enum.TextXAlignment.Right,
 	Parent = A.search,
 })
+
+local function pageOf(entry)
+	local p = entry._page
+	if p ~= nil then return p or nil end
+	local row = entry.row
+	if not row then entry._page = false; return nil end
+	for name, page in pairs(A.pages) do
+		if row:IsDescendantOf(page.scroll) then
+			entry._page = name
+			return name
+		end
+	end
+	entry._page = false
+	return nil
+end
 
 searchBox:GetPropertyChangedSignal("Text"):Connect(function()
 	local q = searchBox.Text:lower()
 	local firstPage
 	local n = 0
+	local pageHas = {}
 	for _, e in ipairs(A.registry) do
 		if e.row and e.row.Parent then
 			local match = q == "" or e.name:lower():find(q, 1, true) ~= nil
 			e.row.Visible = match
 			if match then
 				n += 1
-				if q ~= "" and not firstPage then
-					for name, page in pairs(A.pages) do
-						if e.row:IsDescendantOf(page.scroll) then
-							firstPage = name
-							break
-						end
+				if q ~= "" then
+					local pname = pageOf(e)
+					if pname then
+						pageHas[pname] = true
+						if not firstPage then firstPage = pname end
 					end
 				end
 			end
 		end
 	end
+	-- Hide section headers whose rows are all filtered out; restore all on clear.
+	for _, page in pairs(A.pages) do
+		if page.sectionPairs then
+			for _, sp in ipairs(page.sectionPairs) do
+				if q == "" then
+					sp.header.Visible = true
+				else
+					local anyVis = false
+					for _, child in ipairs(sp.holder:GetChildren()) do
+						if child:IsA("GuiObject") and child.Visible then
+							anyVis = true
+							break
+						end
+					end
+					sp.header.Visible = anyVis
+				end
+			end
+		end
+	end
+	searchClear.Visible = q ~= ""
 	if q == "" then
 		searchHits.Text = ""
 	else
 		searchHits.Text = n == 0 and "no hit" or (n .. (n == 1 and " hit" or " hits"))
 		searchHits.TextColor3 = n == 0 and T.bad or T.muted
 	end
-	if firstPage and A.activeTab ~= firstPage then
-		local cur = A.pages[A.activeTab]
-		local curHas = false
-		if cur then
-			for _, e in ipairs(A.registry) do
-				if e.row.Visible and e.row:IsDescendantOf(cur.scroll) then curHas = true; break end
-			end
-		end
-		if not curHas then A.selectPage(firstPage) end
+	if firstPage and A.activeTab ~= firstPage and not pageHas[A.activeTab] then
+		A.selectPage(firstPage)
 	end
 end)
 
@@ -163,7 +204,7 @@ local searchConn = UserInputService.InputBegan:Connect(function(i, gp)
 	end
 	if focused then return end
 	local ctrl = UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) or UserInputService:IsKeyDown(Enum.KeyCode.RightControl)
-	if kc == Enum.KeyCode.Slash or (ctrl and kc == Enum.KeyCode.F) then
+	if kc == Enum.KeyCode.Slash or (ctrl and (kc == Enum.KeyCode.F or kc == Enum.KeyCode.K)) then
 		if not anyVisible() then A.toggleUI() end
 		searchBox:CaptureFocus()
 	end

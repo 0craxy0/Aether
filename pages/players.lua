@@ -120,13 +120,26 @@ do
 	local function spectate(plr)
 		if PV.spectating == plr then
 			stopSpectate()
-			return
+			return false
 		end
 		local hum = plr.Character and plr.Character:FindFirstChildOfClass("Humanoid")
 		local cam = workspace.CurrentCamera
-		if not hum or not cam then return notify("Spectate", "no character", "bad") end
+		if not hum or not cam then return false, "no character" end
 		PV.spectating = plr
 		cam.CameraSubject = hum
+		return true
+	end
+
+	A.stopSpectate = stopSpectate
+	function A.spectate(plr)
+		if not plr then
+			stopSpectate()
+			refreshButtons()
+			return true
+		end
+		local ok, why = spectate(plr)
+		refreshButtons()
+		return ok, why
 	end
 
 	local flingSaved = {}
@@ -139,12 +152,15 @@ do
 
 	local function fling(plr)
 		if PV.flinging then return end
-		local _, _, root = charParts()
+		local myChar, _, root = charParts()
 		local troot = plr.Character and plr.Character:FindFirstChild("HumanoidRootPart")
-		if not root or not troot then return notify("Fling", "no character", "bad") end
+		if not myChar or not root or not troot then return notify("Fling", "no character", "bad") end
+		if A.guard and A.guard.expect then A.guard.expect(3) end
 		PV.flinging = true
 		local origin = root.CFrame
 		local t0 = tick()
+		local parts = {}
+		local cachedChar = nil
 		local conn
 		conn = RunService.Heartbeat:Connect(function()
 			local c, _, r = charParts()
@@ -155,14 +171,22 @@ do
 				PV.flingConn = nil
 				restoreFling()
 				if r then
+					if A.guard and A.guard.expect then A.guard.expect(1.5) end
 					r.AssemblyLinearVelocity = Vector3.zero
 					r.AssemblyAngularVelocity = Vector3.zero
 					r.CFrame = origin
 				end
 				return
 			end
-			for _, p in ipairs(c:GetDescendants()) do
-				if p:IsA("BasePart") and p.CanCollide then
+			if c ~= cachedChar then
+				cachedChar = c
+				table.clear(parts)
+				for _, p in ipairs(c:GetDescendants()) do
+					if p:IsA("BasePart") then parts[#parts + 1] = p end
+				end
+			end
+			for _, p in ipairs(parts) do
+				if p.Parent and p.CanCollide then
 					flingSaved[p] = true
 					p.CanCollide = false
 				end
@@ -219,7 +243,11 @@ do
 	end
 
 	pbtn("TP", "TP", 1, T.accent, A.tpTo)
-	pbtn("Spectate", "Stop spectating", 2, T.accent, function(p) spectate(p); refreshButtons() end)
+	pbtn("Spectate", "Stop spectating", 2, T.accent, function(p)
+		local ok, why = spectate(p)
+		if not ok and why then notify("Spectate", why, "bad") end
+		refreshButtons()
+	end)
 	pbtn("Mark", "Unmark", 3, T.accent, function(p) mark(p); refreshButtons() end)
 	pbtn("Whitelist", "Whitelisted", 4, T.good, function(p) setMode(p, "white") end)
 	pbtn("Blacklist", "Blacklisted", 5, T.bad, function(p) setMode(p, "black") end)
@@ -235,26 +263,36 @@ do
 	xBtn.MouseButton1Click:Connect(closePanel)
 
 	local pvConn = RunService.Heartbeat:Connect(function()
-		local ap, as = window.AbsolutePosition, window.AbsoluteSize
-		-- zoom, not size: the card keeps its 214x318 proportions and grows whole,
-		-- so the gap between the name and the close button never opens up
-		if not PV.animating then
-			pScale.Scale = uiScales[1].Scale * panelZoom()
-		end
+		local hasMarks = next(PV.marks) ~= nil
+		if not (PV.open or hasMarks or PV.spectating) then return end
 		if PV.open then
+			local ap, as = window.AbsolutePosition, window.AbsoluteSize
+			-- zoom, not size: the card keeps its 214x318 proportions and grows whole,
+			-- so the gap between the name and the close button never opens up
+			if not PV.animating then
+				pScale.Scale = uiScales[1].Scale * panelZoom()
+			end
 			panel.Visible = window.Visible and A.activeTab == "Players"
-			local vp = screen.AbsoluteSize
-			local pw = BASE_W * pScale.Scale
-			local x = ap.X + as.X + 10
-			if x + pw > vp.X then x = math.max(ap.X - pw - 10, 4) end
-			panel.Position = UDim2.fromOffset(x, ap.Y + as.Y / 2)
+			if panel.Visible then
+				local vp = screen.AbsoluteSize
+				local pw = BASE_W * pScale.Scale
+				local x = ap.X + as.X + 10
+				if x + pw > vp.X then x = math.max(ap.X - pw - 10, 4) end
+				panel.Position = UDim2.fromOffset(x, ap.Y + as.Y * 0.5)
+			end
 		end
-		local _, _, mine = charParts()
-		for plr, m in pairs(PV.marks) do
-			local root = plr.Character and plr.Character:FindFirstChild("HumanoidRootPart")
-			m.gui.Adornee = root
-			if root and mine then
-				m.txt.Text = string.format("%s · %dm", plr.DisplayName, math.floor((root.Position - mine.Position).Magnitude))
+		if hasMarks then
+			local _, _, mine = charParts()
+			for plr, m in pairs(PV.marks) do
+				local root = plr.Character and plr.Character:FindFirstChild("HumanoidRootPart")
+				m.gui.Adornee = root
+				if root and mine then
+					local d = math.floor((root.Position - mine.Position).Magnitude)
+					if m._d ~= d then
+						m._d = d
+						m.txt.Text = string.format("%s · %dm", plr.DisplayName, d)
+					end
+				end
 			end
 		end
 		local sp = PV.spectating

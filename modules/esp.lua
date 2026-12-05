@@ -58,6 +58,16 @@ local MAX_BONES = #R15_BONES
 
 local rayParams = RaycastParams.new()
 rayParams.FilterType = Enum.RaycastFilterType.Exclude
+local rayFilter = {}
+local HEAD_OFF = Vector3.new(0, 1.6, 0)
+local FOOT_OFF = Vector3.new(0, 3, 0)
+
+local function setLine(ln, x1, y1, x2, y2, col)
+	ln.From = Vector2.new(x1, y1)
+	ln.To = Vector2.new(x2, y2)
+	ln.Color = col
+	ln.Visible = true
+end
 
 local function killCham(plr)
 	local h = ESP.chams[plr]
@@ -168,11 +178,12 @@ local function characterOf(plr)
 	local c = plr.Character
 	if not c then return nil end
 	local e = CACHE[plr]
-	if e and e.char == c then return e end
+	if e and e.char == c and e.root.Parent == c and e.hum.Parent == c then return e end
 	local root = c:FindFirstChild("HumanoidRootPart")
 	local hum = c:FindFirstChildOfClass("Humanoid")
 	if not root or not hum then return nil end
-	e = { char = c, root = root, hum = hum, parts = {} }
+	local label = plr.DisplayName ~= plr.Name and (plr.DisplayName .. " (@" .. plr.Name .. ")") or plr.Name
+	e = { char = c, root = root, hum = hum, parts = {}, nameLabel = label }
 	CACHE[plr] = e
 	return e
 end
@@ -194,10 +205,26 @@ function ESP.start()
 		local cam = workspace.CurrentCamera
 		if not cam then return end
 		local vp = cam.ViewportSize
-		local camPos = cam.CFrame.Position
-		local mouse = nil -- fetched only when the tracer actually comes from it
+		local camCF = cam.CFrame
+		local camPos = camCF.Position
 		local wantRay = S.colorMode == "Visibility"
 		local maxD2 = S.maxDist * S.maxDist
+		local lpChar = LP.Character
+
+		local tracerFrom
+		if S.tracer then
+			local o = S.tracerOrigin
+			if o == "Center" then
+				tracerFrom = vp * 0.5
+			elseif o == "Top" then
+				tracerFrom = Vector2.new(vp.X * 0.5, 0)
+			elseif o == "Mouse" then
+				local mouse = UserInputService:GetMouseLocation()
+				tracerFrom = Vector2.new(mouse.X, mouse.Y)
+			else
+				tracerFrom = Vector2.new(vp.X * 0.5, vp.Y)
+			end
+		end
 
 		for _, plr in ipairs(Players:GetPlayers()) do
 			if plr == LP then continue end
@@ -208,7 +235,8 @@ function ESP.start()
 			end
 
 			local root = e and e.root
-			local offset = root and (root.Position - camPos)
+			local rootPos = root and root.Position
+			local offset = rootPos and (rootPos - camPos)
 			-- squared first: the square root is only for the label, and only for
 			-- a player who passed the range test
 			local d2 = offset and offset:Dot(offset) or nil
@@ -232,9 +260,15 @@ function ESP.start()
 			local c, hum = e.char, e.hum
 			local dist = math.sqrt(d2)
 
+			local hs, hOn = cam:WorldToViewportPoint(rootPos + HEAD_OFF)
+			local fs, fOn = cam:WorldToViewportPoint(rootPos - FOOT_OFF)
+			local onScreen = hOn and fOn and hs.Z > 0 and fs.Z > 0
+
 			local visible = false
-			if wantRay then
-				rayParams.FilterDescendantsInstances = { LP.Character, c }
+			if wantRay and (onScreen or S.arrows or S.chams) then
+				rayFilter[1] = c
+				rayFilter[2] = lpChar
+				rayParams.FilterDescendantsInstances = rayFilter
 				visible = workspace:Raycast(camPos, offset, rayParams) == nil
 			end
 			local col = espColor(plr, visible)
@@ -256,17 +290,14 @@ function ESP.start()
 				killCham(plr)
 			end
 
-			local hs, hOn = cam:WorldToViewportPoint(root.Position + Vector3.new(0, 1.6, 0))
-			local fs, fOn = cam:WorldToViewportPoint(root.Position - Vector3.new(0, 3, 0))
-
-			if not hOn or not fOn or hs.Z < 0 or fs.Z < 0 then
+			if not onScreen then
 				hide(set)
 				if S.arrows then
-					local rel = cam.CFrame:PointToObjectSpace(root.Position)
+					local rel = camCF:PointToObjectSpace(rootPos)
 					local dir = Vector2.new(rel.X, rel.Z)
 					if dir.Magnitude > 0 then
 						dir = dir.Unit
-						local pos = vp / 2 + dir * (math.min(vp.X, vp.Y) * 0.4)
+						local pos = vp * 0.5 + dir * (math.min(vp.X, vp.Y) * 0.4)
 						local perp = Vector2.new(-dir.Y, dir.X)
 						set.arrow.PointA = pos + dir * 12
 						set.arrow.PointB = pos - dir * 6 + perp * 8
@@ -285,9 +316,9 @@ function ESP.start()
 
 			local h = math.abs(fs.Y - hs.Y)
 			local w = h * 0.52
-			local x = math.min(hs.X, fs.X) - w / 2
+			local x = math.min(hs.X, fs.X) - w * 0.5
 			local y = math.min(hs.Y, fs.Y)
-			local cx = x + w / 2
+			local cx = x + w * 0.5
 
 			-- box
 			local full = S.box and S.boxStyle == "Full"
@@ -304,24 +335,17 @@ function ESP.start()
 				set.box.Color = col
 			end
 
-			-- corner brackets: eight constant segments, so the table is built once
-			-- per frame only when they are actually on
 			if corners then
 				local cl, cv = w * 0.28, h * 0.2
 				local x2, y2 = x + w, y + h
-				local segs = {
-					{ x, y, x + cl, y }, { x, y, x, y + cv },
-					{ x2, y, x2 - cl, y }, { x2, y, x2, y + cv },
-					{ x, y2, x + cl, y2 }, { x, y2, x, y2 - cv },
-					{ x2, y2, x2 - cl, y2 }, { x2, y2, x2, y2 - cv },
-				}
-				for i = 1, 8 do
-					local ln, sg = set["c" .. i], segs[i]
-					ln.From = Vector2.new(sg[1], sg[2])
-					ln.To = Vector2.new(sg[3], sg[4])
-					ln.Color = col
-					ln.Visible = true
-				end
+				setLine(set.c1, x, y, x + cl, y, col)
+				setLine(set.c2, x, y, x, y + cv, col)
+				setLine(set.c3, x2, y, x2 - cl, y, col)
+				setLine(set.c4, x2, y, x2, y + cv, col)
+				setLine(set.c5, x, y2, x + cl, y2, col)
+				setLine(set.c6, x, y2, x, y2 - cv, col)
+				setLine(set.c7, x2, y2, x2 - cl, y2, col)
+				setLine(set.c8, x2, y2, x2, y2 - cv, col)
 			else
 				for i = 1, 8 do
 					local ln = set["c" .. i]
@@ -340,7 +364,7 @@ function ESP.start()
 			if S.name then
 				set.name.Size = S.textSize
 				set.name.Position = Vector2.new(cx, y - S.textSize - 3)
-				local label = plr.DisplayName ~= plr.Name and (plr.DisplayName .. " (@" .. plr.Name .. ")") or plr.Name
+				local label = e.nameLabel
 				if f.txt.name ~= label then
 					f.txt.name = label
 					set.name.Text = label
@@ -396,19 +420,7 @@ function ESP.start()
 			-- tracer
 			set.tracer.Visible = S.tracer
 			if S.tracer then
-				local o = S.tracerOrigin
-				local from
-				if o == "Center" then
-					from = vp / 2
-				elseif o == "Top" then
-					from = Vector2.new(vp.X / 2, 0)
-				elseif o == "Mouse" then
-					mouse = mouse or UserInputService:GetMouseLocation()
-					from = Vector2.new(mouse.X, mouse.Y)
-				else
-					from = Vector2.new(vp.X / 2, vp.Y)
-				end
-				set.tracer.From = from
+				set.tracer.From = tracerFrom
 				set.tracer.To = Vector2.new(cx, y + h)
 				set.tracer.Color = col
 			end

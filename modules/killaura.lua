@@ -5,7 +5,7 @@ local screen, charParts = A.screen, A.charParts
 
 local KA = {
 	active = false, conn = nil, last = 0, target = nil, kills = 0,
-	reach = {}, hooked = {}, ring = nil, hl = nil,
+	reach = {}, hooked = setmetatable({}, { __mode = "k" }), ring = nil, hl = nil,
 	s = {
 		range = 15, mode = "Nearest", maxTargets = 3, delay = 100, swings = 1,
 		method = "Activate", hitPart = "HumanoidRootPart", key = "Always",
@@ -20,16 +20,20 @@ A.KA = KA
 
 local kaParams = RaycastParams.new()
 kaParams.FilterType = Enum.RaycastFilterType.Exclude
+local kaFilter = {}
 
 -- Same rule as the aim modules: never put nil in the filter list, or the first
 -- Raycast after a respawn throws instead of returning "no wall".
-local function kaIgnore(...)
-	local list = {}
-	for i = 1, select("#", ...) do
-		local v = select(i, ...)
-		if v then list[#list + 1] = v end
+local function kaBlocked(caster, target)
+	if caster and target then
+		kaFilter[1], kaFilter[2] = caster, target
+	elseif caster or target then
+		kaFilter[1], kaFilter[2] = caster or target, nil
+	else
+		kaFilter[1], kaFilter[2] = nil, nil
 	end
-	return list
+	kaParams.FilterDescendantsInstances = kaFilter
+	return kaParams
 end
 
 local function kaKeyHeld()
@@ -78,33 +82,45 @@ end
 local function kaTrackKills(hum)
 	if KA.hooked[hum] then return end
 	KA.hooked[hum] = true
-	hum.Died:Connect(function()
+	local function onDied()
 		KA.kills += 1
 		KA.hooked[hum] = nil
 		if KA.s.killNotify then notify("Kill aura", "kills this session: " .. KA.kills, "good") end
-	end)
+	end
+	if hum.Died.Once then
+		hum.Died:Once(onDied)
+	else
+		local conn
+		conn = hum.Died:Connect(function()
+			if conn then conn:Disconnect() end
+			onDied()
+		end)
+	end
 end
 
 local function kaCandidates(myRoot)
 	local s = KA.s
 	local list = {}
+	local myPos = myRoot.Position
+	local range2 = s.range * s.range
 	for _, plr in ipairs(Players:GetPlayers()) do
 		if plr ~= LP then
 			local c = plr.Character
 			local hum = c and c:FindFirstChildOfClass("Humanoid")
 			local root = c and c:FindFirstChild("HumanoidRootPart")
 			if hum and root and hum.Health > 0 then
-				local dist = (root.Position - myRoot.Position).Magnitude
-				local ok = dist <= s.range and not TF.white[plr.UserId]
+				local off = root.Position - myPos
+				local dist2 = off:Dot(off)
+				local ok = dist2 <= range2 and not TF.white[plr.UserId]
 				if ok and s.teamCheck and LP.Team ~= nil and plr.Team == LP.Team then ok = false end
 				if ok and s.ffCheck and c:FindFirstChildOfClass("ForceField") then ok = false end
 				if ok and s.skipSitting and hum.Sit then ok = false end
 				if ok and s.friendCheck and SA.friends[plr] then ok = false end
 				if ok and s.wallCheck then
-					kaParams.FilterDescendantsInstances = kaIgnore(LP.Character, c)
-					if workspace:Raycast(myRoot.Position, root.Position - myRoot.Position, kaParams) then ok = false end
+					if workspace:Raycast(myPos, off, kaBlocked(LP.Character, c)) then ok = false end
 				end
 				if ok then
+					local dist = math.sqrt(dist2)
 					local metric = dist
 					if s.mode == "Lowest health" then metric = hum.Health end
 					if TF.black[plr.UserId] then metric = -1e9 end
@@ -149,6 +165,9 @@ function KA.stop()
 	KA.target = nil
 end
 
+local RING_OFF = Vector3.new(0, 2.9, 0)
+local RING_ROT = CFrame.Angles(0, 0, math.rad(90))
+
 function KA.start()
 	if KA.conn then return end
 	KA.active = true
@@ -161,16 +180,18 @@ function KA.start()
 
 		-- range ring
 		if s.showRing and root and cam then
-			if not KA.ring then
+			if not KA.ring or not KA.ring.Parent then
 				KA.ring = new("Part", {
 					Shape = Enum.PartType.Cylinder, Anchored = true, CanCollide = false, CanQuery = false,
 					CanTouch = false, Material = Enum.Material.Neon, Color = T.accent, Transparency = 0.85,
 					Parent = cam,
 				})
+			elseif KA.ring.Parent ~= cam then
+				KA.ring.Parent = cam
 			end
 			KA.ring.Color = T.accent
 			KA.ring.Size = Vector3.new(0.2, s.range * 2, s.range * 2)
-			KA.ring.CFrame = CFrame.new(root.Position - Vector3.new(0, 2.9, 0)) * CFrame.Angles(0, 0, math.rad(90))
+			KA.ring.CFrame = CFrame.new(root.Position - RING_OFF) * RING_ROT
 		elseif KA.ring then
 			KA.ring:Destroy(); KA.ring = nil
 		end
@@ -223,11 +244,15 @@ function KA.start()
 		-- position / facing
 		local t1 = picked[1]
 		if s.behind then
+			if A.guard and A.guard.expect then A.guard.expect(1.5) end
 			root.CFrame = t1.root.CFrame * CFrame.new(0, 0, s.behindDist)
 		end
 		if s.faceTarget then
-			local tp = t1.root.Position
-			root.CFrame = CFrame.lookAt(root.Position, Vector3.new(tp.X, root.Position.Y, tp.Z))
+			local rp, tp = root.Position, t1.root.Position
+			local flat = Vector3.new(tp.X - rp.X, 0, tp.Z - rp.Z)
+			if flat.Magnitude > 0.01 then
+				root.CFrame = CFrame.lookAt(rp, Vector3.new(tp.X, rp.Y, tp.Z))
+			end
 		end
 
 		for _, e in ipairs(picked) do kaTrackKills(e.hum) end

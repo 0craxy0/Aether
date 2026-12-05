@@ -346,19 +346,21 @@ local AP = {
 }
 TESLA.auto = AP
 
+local pickParams = RaycastParams.new()
+pickParams.FilterType = Enum.RaycastFilterType.Exclude
+local pickIgnore = {}
+
 local function pickPoint()
 	local cam = workspace.CurrentCamera
 	if not cam then return nil end
 	local m = UserInputService:GetMouseLocation()
 	local ray = cam:ViewportPointToRay(m.X, m.Y)
-	local params = RaycastParams.new()
-	params.FilterType = Enum.RaycastFilterType.Exclude
-	local ignore = {}
-	if LP.Character then ignore[#ignore + 1] = LP.Character end
+	table.clear(pickIgnore)
+	if LP.Character then pickIgnore[#pickIgnore + 1] = LP.Character end
 	local _, model = TESLA.vehicle()
-	if model then ignore[#ignore + 1] = model end
-	params.FilterDescendantsInstances = ignore
-	local hit = workspace:Raycast(ray.Origin, ray.Direction * 3000, params)
+	if model then pickIgnore[#pickIgnore + 1] = model end
+	pickParams.FilterDescendantsInstances = pickIgnore
+	local hit = workspace:Raycast(ray.Origin, ray.Direction * 3000, pickParams)
 	return hit and hit.Position or nil
 end
 
@@ -617,8 +619,6 @@ function TESLA.driveTo(rec)
 	AP.setHeight(0)
 	beginDrive()
 end
-
-onCleanup(function() teardownPreview() end)
 
 ----------------------------------------------------------- attribute map --
 

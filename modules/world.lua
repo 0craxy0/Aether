@@ -23,6 +23,11 @@ local W = {
 	savedLight = nil,
 	killedEffects = {},
 	killedImages = {},
+	-- time of day
+	timeLock = false,
+	clockTime = 14,
+	savedTime = nil,
+	timeConn = nil,
 }
 A.world = W
 
@@ -39,6 +44,10 @@ end
 
 -- find / teleport --------------------------------------------------------------
 
+local function readPivot(inst)
+	return inst:GetPivot()
+end
+
 -- Name search over Workspace, one pass, capped. Models and BaseParts both count,
 -- because half of what people look for is a model ("Shop", "Spawn") and half is
 -- a part ("WinPad").
@@ -53,11 +62,11 @@ function W.search(query, limit)
 		if #hits >= limit then break end
 		if inst:IsA("BasePart") or inst:IsA("Model") then
 			if inst.Name:lower():find(query, 1, true) then
-				local okPos, pos
+				local pos
 				if inst:IsA("BasePart") then
 					pos = inst.Position
 				else
-					local okPivot, pivot = pcall(function() return inst:GetPivot() end)
+					local okPivot, pivot = pcall(readPivot, inst)
 					pos = okPivot and pivot and pivot.Position or nil
 				end
 				if pos then
@@ -124,12 +133,14 @@ local function rescan()
 	if not cam then return end
 	local camPos = cam.CFrame.Position
 	local want = W.pattern:lower()
+	local maxD2 = W.maxDist * W.maxDist
 
 	local kept, live = {}, {}
 	for _, o in ipairs(W.objects) do
 		local inst = o.inst
 		local p = (inst and inst.Parent) and inst.Position or nil
-		if p and (p - camPos).Magnitude <= W.maxDist then
+		local off = p and (p - camPos) or nil
+		if off and off:Dot(off) <= maxD2 then
 			kept[#kept + 1] = o
 			live[inst] = true
 		else
@@ -144,11 +155,11 @@ local function rescan()
 	for _, inst in ipairs(list) do
 		if #W.objects >= W.maxObjects then break end
 		if not live[inst] and inst:IsA("BasePart") and inst.Name:lower():find(want, 1, true) then
-			local p = inst.Position
-			if (p - camPos).Magnitude <= W.maxDist then
+			local off = inst.Position - camPos
+			if off:Dot(off) <= maxD2 then
 				local set = newSet()
 				if set then
-					W.objects[#W.objects + 1] = { inst = inst, set = set }
+					W.objects[#W.objects + 1] = { inst = inst, set = set, _vis = false }
 				end
 			end
 		end
@@ -187,20 +198,22 @@ local drawConn = RunService.RenderStepped:Connect(function()
 		if visible then
 			local pos = inst.Position
 			dist = (pos - camPos).Magnitude
-			local sx, sy, sz = cam:WorldToViewportPoint(pos)
-			sp = Vector2.new(sx, sy)
-			onScreen = sz > 0 and dist <= W.maxDist
+			local v, on = cam:WorldToViewportPoint(pos)
+			sp = Vector2.new(v.X, v.Y)
+			onScreen = on and v.Z > 0 and dist <= W.maxDist
 			visible = onScreen
 		end
 		if visible then
+			o._vis = true
 			local size = math.clamp(1200 / math.max(dist, 1), 10, 120)
-			local tl = Vector2.new(sp.X - size / 2, sp.Y - size / 2)
+			local tl = Vector2.new(sp.X - size * 0.5, sp.Y - size * 0.5)
+			local sz = Vector2.new(size, size)
 			set.out.Visible = true
 			set.out.Position = tl
-			set.out.Size = Vector2.new(size, size)
+			set.out.Size = sz
 			set.box.Visible = true
 			set.box.Position = tl
-			set.box.Size = Vector2.new(size, size)
+			set.box.Size = sz
 			set.box.Color = T.accent
 			set.text.Visible = true
 			-- the label only changes when the name does or the distance crosses a
@@ -211,11 +224,12 @@ local drawConn = RunService.RenderStepped:Connect(function()
 				o._n, o._d = inst.Name, d
 				set.text.Text = string.format("%s  %dm", inst.Name, d)
 			end
-			set.text.Position = Vector2.new(sp.X, sp.Y + size / 2 + 9)
+			set.text.Position = Vector2.new(sp.X, sp.Y + size * 0.5 + 9)
 			set.text.Color = Color3.new(1, 1, 1)
 			-- Drawing does not clip to the panel, so drop anything that lands on it
 			if A.maskSet then pcall(A.maskSet, set) end
-		else
+		elseif o._vis then
+			o._vis = false
 			for _, d in pairs(set) do d.Visible = false end
 		end
 	end
@@ -238,8 +252,11 @@ end)
 -- Deliberately does NOT touch FogEnd or GlobalShadows: those belong to Remove fog
 -- and Fullbright, and two switches owning the same property means whichever was
 -- turned off last wins. This one owns the effects and the environment lighting.
-local EFFECT_CLASSES = { "ParticleEmitter", "Trail", "Beam", "Smoke", "Fire", "Sparkles" }
-local IMAGE_CLASSES = { "Decal", "Texture" }
+local EFFECT_SET = {
+	ParticleEmitter = true, Trail = true, Beam = true,
+	Smoke = true, Fire = true, Sparkles = true,
+}
+local IMAGE_SET = { Decal = true, Texture = true }
 
 function W.lowGraphics(on)
 	on = on and true or false
@@ -260,19 +277,13 @@ function W.lowGraphics(on)
 		W.killedEffects = {}
 		W.killedImages = {}
 		for _, d in ipairs(workspace:GetDescendants()) do
-			for _, cls in ipairs(EFFECT_CLASSES) do
-				if d:IsA(cls) and d.Enabled then
-					d.Enabled = false
-					W.killedEffects[#W.killedEffects + 1] = d
-					break
-				end
-			end
-			for _, cls in ipairs(IMAGE_CLASSES) do
-				if d:IsA(cls) and d.Transparency < 1 then
-					W.killedImages[#W.killedImages + 1] = { obj = d, t = d.Transparency }
-					d.Transparency = 1
-					break
-				end
+			local cn = d.ClassName
+			if EFFECT_SET[cn] and d.Enabled then
+				d.Enabled = false
+				W.killedEffects[#W.killedEffects + 1] = d
+			elseif IMAGE_SET[cn] and d.Transparency < 1 then
+				W.killedImages[#W.killedImages + 1] = { obj = d, t = d.Transparency }
+				d.Transparency = 1
 			end
 		end
 	else
@@ -293,6 +304,47 @@ function W.lowGraphics(on)
 	end
 end
 onCleanup(function() if W.lowg then W.lowGraphics(false) end end)
+
+-- time of day -------------------------------------------------------------------
+
+local applyingTime = false
+
+local function applyClockTime()
+	if not W.timeLock then return end
+	applyingTime = true
+	pcall(function() Lighting.ClockTime = W.clockTime end)
+	applyingTime = false
+end
+
+function W.setTimeLock(on)
+	on = on and true or false
+	if W.timeConn then W.timeConn:Disconnect(); W.timeConn = nil end
+	W.timeLock = on
+	if on then
+		if W.savedTime == nil then
+			pcall(function() W.savedTime = Lighting.ClockTime end)
+		end
+		applyClockTime()
+		W.timeConn = Lighting:GetPropertyChangedSignal("ClockTime"):Connect(function()
+			if applyingTime or not W.timeLock then return end
+			applyClockTime()
+		end)
+	elseif W.savedTime ~= nil then
+		applyingTime = true
+		pcall(function() Lighting.ClockTime = W.savedTime end)
+		applyingTime = false
+		W.savedTime = nil
+	end
+end
+
+function W.setTime(hour)
+	local n = tonumber(hour)
+	if not n then return end
+	W.clockTime = math.clamp(n, 0, 24)
+	if W.timeLock then applyClockTime() end
+end
+
+onCleanup(function() if W.timeLock then W.setTimeLock(false) end end)
 
 -- server info -------------------------------------------------------------------
 

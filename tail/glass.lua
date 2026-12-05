@@ -23,10 +23,13 @@ local glConn = RunService.Heartbeat:Connect(function()
 	local shown = A.loadingDone and ((window.Visible and window.GroupTransparency < 0.95)
 		or (UI.active ~= nil and UI.active.frame.GroupTransparency < 0.95))
 	local want = (GL.on and shown) and GL.blur or 0
-	GL.fx.Size = GL.fx.Size + (want - GL.fx.Size) * 0.12
+	local cur = GL.fx.Size
+	if cur == want then return end
+	local nextSize = cur + (want - cur) * 0.12
 	-- ease, then land: an exponential approach never reaches zero, so turning the
 	-- blur off left a fractional blur on the whole screen for the rest of the session
-	if math.abs(GL.fx.Size - want) < 0.05 then GL.fx.Size = want end
+	if math.abs(nextSize - want) < 0.05 then nextSize = want end
+	GL.fx.Size = nextSize
 end)
 onCleanup(function() glConn:Disconnect(); GL.fx:Destroy() end)
 
@@ -133,11 +136,14 @@ local lgConn = RunService.Heartbeat:Connect(function()
 	if LG.snap then
 		LG.mx, LG.my = tx, ty
 		LG.snap = false
+	elseif math.abs(tx - LG.mx) < 0.02 and math.abs(ty - LG.my) < 0.02 then
+		return
 	else
 		LG.mx += (tx - LG.mx) * 0.18
 		LG.my += (ty - LG.my) * 0.18
 	end
-	for _, g in ipairs(LG.glow) do g.Position = UDim2.fromOffset(LG.mx, LG.my) end
+	local pos = UDim2.fromOffset(LG.mx, LG.my)
+	for _, g in ipairs(LG.glow) do g.Position = pos end
 	LG.rimGrad.Rotation = 20 + (LG.mx / math.max(as.X / sc, 1)) * 80
 end)
 onCleanup(function() lgConn:Disconnect() end)

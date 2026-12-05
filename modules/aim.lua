@@ -23,21 +23,21 @@ A.AIM_PARTS = AIM_PARTS
 
 local aimParams = RaycastParams.new()
 aimParams.FilterType = Enum.RaycastFilterType.Exclude
+local aimFilter = {}
+local partList = {}
 
 -- A nil in FilterDescendantsInstances is not "ignore nothing", it is an argument
 -- error on the next Raycast - and LocalPlayer.Character is nil for the frame or
--- two after a respawn. Build the list without holes.
-local function aimIgnore(...)
-	local list = {}
-	for i = 1, select("#", ...) do
-		local v = select(i, ...)
-		if v then list[#list + 1] = v end
-	end
-	return list
-end
-
+-- two after a respawn. Reuse a single 2-slot table without holes.
 local function aimBlocked(caster, target)
-	aimParams.FilterDescendantsInstances = aimIgnore(caster, target)
+	if caster and target then
+		aimFilter[1], aimFilter[2] = caster, target
+	elseif caster or target then
+		aimFilter[1], aimFilter[2] = caster or target, nil
+	else
+		aimFilter[1], aimFilter[2] = nil, nil
+	end
+	aimParams.FilterDescendantsInstances = aimFilter
 	return aimParams
 end
 
@@ -59,22 +59,23 @@ local function aimPickPart(c, cam, mouse)
 	if mode == "Torso" then
 		return c:FindFirstChild("UpperTorso") or c:FindFirstChild("Torso") or c:FindFirstChild("HumanoidRootPart")
 	end
-	local list = {}
+	table.clear(partList)
 	for _, n in ipairs(AIM_PARTS) do
 		local p = c:FindFirstChild(n)
-		if p then list[#list + 1] = p end
+		if p then partList[#partList + 1] = p end
 	end
-	if #list == 0 then return nil end
-	if mode == "Random" then return list[(Aim.rand - 1) % #list + 1] end
+	if #partList == 0 then return nil end
+	if mode == "Random" then return partList[(Aim.rand - 1) % #partList + 1] end
 	local best, bestD
-	for _, p in ipairs(list) do
+	for _, p in ipairs(partList) do
 		local sp, on = cam:WorldToViewportPoint(p.Position)
 		if on and sp.Z > 0 then
-			local d = (Vector2.new(sp.X, sp.Y) - mouse).Magnitude
+			local dx, dy = sp.X - mouse.X, sp.Y - mouse.Y
+			local d = dx * dx + dy * dy
 			if not bestD or d < bestD then best, bestD = p, d end
 		end
 	end
-	return best or list[1]
+	return best or partList[1]
 end
 
 local function aimEvaluate(plr, cam, mouse, ignoreFov)
@@ -86,8 +87,11 @@ local function aimEvaluate(plr, cam, mouse, ignoreFov)
 	if not hum or not root or hum.Health <= 0 then return nil end
 	if s.teamCheck and LP.Team ~= nil and plr.Team == LP.Team then return nil end
 	if s.ffCheck and c:FindFirstChildOfClass("ForceField") then return nil end
-	local dist = (root.Position - cam.CFrame.Position).Magnitude
-	if dist > s.maxDist then return nil end
+	local camPos = cam.CFrame.Position
+	local off = root.Position - camPos
+	local dist2 = off:Dot(off)
+	if dist2 > s.maxDist * s.maxDist then return nil end
+	local dist = math.sqrt(dist2)
 	local part = aimPickPart(c, cam, mouse)
 	if not part then return nil end
 	local pos = part.Position
@@ -98,7 +102,7 @@ local function aimEvaluate(plr, cam, mouse, ignoreFov)
 	local d2 = (screenPos - mouse).Magnitude
 	if not ignoreFov and d2 > s.fov and not TF.black[plr.UserId] then return nil end
 	if s.wallCheck then
-		if workspace:Raycast(cam.CFrame.Position, part.Position - cam.CFrame.Position, aimBlocked(LP.Character, c)) then return nil end
+		if workspace:Raycast(camPos, part.Position - camPos, aimBlocked(LP.Character, c)) then return nil end
 	end
 	local metric = d2
 	if s.priority == "Distance" then metric = dist
@@ -134,6 +138,9 @@ function Aim.start()
 		Aim.text.Font = 2
 		Aim.text.Color = Color3.new(1, 1, 1)
 	end
+
+	local lastInfo = ""
+	local INFO_OFF = Vector2.new(0, 14)
 
 	local function step(dt)
 		local cam = workspace.CurrentCamera
@@ -224,11 +231,19 @@ function Aim.start()
 			Aim.line.Visible = s.snapline and newT ~= nil and not uiHitSeg(m, newT.screen)
 			Aim.text.Visible = s.targetInfo and newT ~= nil and not uiHitBox(newT.screen.X - 90, newT.screen.Y + 8, 180, 18)
 			if newT then
-				Aim.line.From = m
-				Aim.line.To = newT.screen
-				Aim.line.Color = T.good
-				Aim.text.Position = newT.screen + Vector2.new(0, 14)
-				Aim.text.Text = string.format("%s  [%dm]  %d hp", newT.plr.Name, math.floor(newT.dist), math.floor(newT.hum.Health))
+				if Aim.line.Visible then
+					Aim.line.From = m
+					Aim.line.To = newT.screen
+					Aim.line.Color = T.good
+				end
+				if Aim.text.Visible then
+					Aim.text.Position = newT.screen + INFO_OFF
+					local info = string.format("%s  [%dm]  %d hp", newT.plr.Name, math.floor(newT.dist), math.floor(newT.hum.Health))
+					if info ~= lastInfo then
+						lastInfo = info
+						Aim.text.Text = info
+					end
+				end
 			end
 		end
 	end

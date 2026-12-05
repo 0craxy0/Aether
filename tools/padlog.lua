@@ -136,10 +136,17 @@ local function padNames(pos, radius, limit)
 end
 
 -- whose fault a jump probably was: a part named like a finish, if there is one
-local FINISH_PATTERN = "finish|pad|goal|end|win|complete|obby|level|checkpoint|coin"
+local FINISH_WORDS = { "finish", "pad", "goal", "end", "win", "complete", "obby", "level", "checkpoint", "coin" }
+local function looksLikeFinish(name)
+	local low = tostring(name or ""):lower()
+	for _, w in ipairs(FINISH_WORDS) do
+		if low:find(w, 1, true) then return true end
+	end
+	return false
+end
 local function finishish(pos)
 	for _, hit in ipairs(nearby(pos, CFG.nearRadius)) do
-		if hit.part.Name:lower():find(FINISH_PATTERN) or pathOf(hit.part):lower():find(FINISH_PATTERN) then
+		if looksLikeFinish(hit.part.Name) or looksLikeFinish(pathOf(hit.part)) then
 			return hit.part
 		end
 	end

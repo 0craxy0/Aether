@@ -184,10 +184,15 @@ local revLbl = label({
 -- "this is live" rather than a screenshot of a build number
 task.spawn(function()
 	while strip.Parent do
-		tween(dot, 1.4, { BackgroundTransparency = 0.55 }, Enum.EasingStyle.Sine)
-		task.wait(1.4)
-		tween(dot, 1.4, { BackgroundTransparency = 0 }, Enum.EasingStyle.Sine)
-		task.wait(1.4)
+		if A.window and A.window.Visible and A.activeTab == "Admin" then
+			tween(dot, 1.4, { BackgroundTransparency = 0.55 }, Enum.EasingStyle.Sine)
+			task.wait(1.4)
+			if not strip.Parent then break end
+			tween(dot, 1.4, { BackgroundTransparency = 0 }, Enum.EasingStyle.Sine)
+			task.wait(1.4)
+		else
+			task.wait(0.8)
+		end
 	end
 end)
 
