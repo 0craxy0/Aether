@@ -20,7 +20,7 @@ local U = {
 	dialog = nil,
 	dismissed = {}, -- revs the user said "not now" to: stay quiet, keep checking
 	json = "version.json",
-	api = "https://aether-version.mariavictorlennySingh.workers.dev",
+	api = "https://aether-version.tinkerdevs.workers.dev",
 }
 A.updater = U
 
