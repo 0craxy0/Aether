@@ -1,6 +1,6 @@
 {
-  "rev": 85,
-  "build": "2026-12-05.85",
-  "notes": "Major performance, stability, and feature upgrade: event-driven WalkSpeed/JumpPower/FOV/ClockTime locks, zoom unlock, Anti-sit and seat-safe Anti-teleport, KillAura NaN/leak fixes, per-frame UI mask and ESP/Aim/Motion/Glass optimizations, bare panel commands and clearable persistent keybinds, plus interactive UI emulator and static validator.",
+  "rev": 86,
+  "build": "2026-12-24.86",
+  "notes": "First-run fix: new users no longer receive every past announcement and the current release note on first execute; only notes published after they start using Aether are shown.",
   "loader": "main.lua"
 }

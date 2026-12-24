@@ -38,6 +38,12 @@ local function hydrate()
 	if type(saved) == "table" then
 		N.seenList = saved
 		for _, id in ipairs(saved) do N.seen[id] = true end
+	else
+		-- No saved list at all means a first run, not "has seen nothing":
+		-- everything already published predates this user, so the first
+		-- successful fetch seeds the seen list silently instead of
+		-- replaying the whole archive three toasts at a time.
+		N.firstRun = true
 	end
 end
 
@@ -112,6 +118,21 @@ function N.check(force)
 				tostring(N.source), (data and type(data.items) == "table") and #data.items or 0))
 		end
 		if not data or type(data.items) ~= "table" then return end
+		if N.firstRun then
+			N.firstRun = false
+			for _, item in ipairs(data.items) do
+				if type(item) == "table" and tostring(item.id or "") ~= "" then
+					markSeen(tostring(item.id))
+				end
+			end
+			-- persist even when the archive was empty, so a note published
+			-- later is not mistaken for pre-existing on the next launch
+			if not (A.extra and type(A.extra.announceSeen) == "table") then
+				A.extra.announceSeen = N.seenList
+				if A.touch then A.touch() end
+			end
+			return
+		end
 		local shown = 0
 		for _, item in ipairs(data.items) do
 			if shown >= N.maxItems then break end

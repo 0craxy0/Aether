@@ -268,7 +268,14 @@ function U.checkRelease()
 	local id = tostring(rec.id or "")
 	local text = tostring(rec.notes or "")
 	if id == "" or text == "" then return end
-	if tostring(A.extra.releaseSeen or "") == id then return end
+	if A.extra.releaseSeen == nil then
+		-- first run: this note predates the user, so record it as seen
+		-- silently instead of opening release notes they never missed
+		A.extra.releaseSeen = id
+		if A.touch then A.touch() end
+		return
+	end
+	if tostring(A.extra.releaseSeen) == id then return end
 
 	local rev = tonumber(rec.rev)
 	if rev and rev > (A.rev or 0) then return end -- the update prompt covers it
