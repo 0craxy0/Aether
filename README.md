@@ -1,5 +1,4 @@
 ﻿# aether, the actual best script on roblox
-## note: im stopping developing and updating for a month or so, after rapid fire updates.
 
 ## contents
 - uhh basically just a really good script
