@@ -15,7 +15,7 @@ local DEBUG = getgenv and getgenv().AetherDebug == true
 local N = {
 	on = true,
 	seen = {},        -- id -> true
-	seenList = {},    -- oldest first, capped
+	seenList = {},    -- oldest first, capped by pruneSeen
 	maxSeen = 60,
 	last = 0,
 	interval = 300,       -- seconds between checks when reading the file
@@ -51,12 +51,31 @@ local function markSeen(id)
 	if N.seen[id] then return end
 	N.seen[id] = true
 	N.seenList[#N.seenList + 1] = id
-	while #N.seenList > N.maxSeen do
-		local old = table.remove(N.seenList, 1)
-		if old then N.seen[old] = nil end
-	end
 	A.extra.announceSeen = N.seenList
 	if A.touch then A.touch() end -- debounced: the file is written once per burst
+end
+
+-- Forget the oldest ids past the cap, but never one the feed still carries: a
+-- forgotten id that is still published reads as new and replays its note.
+local function pruneSeen(items)
+	if #N.seenList <= N.maxSeen then return end
+	local live = {}
+	for _, item in ipairs(items) do
+		if type(item) == "table" then live[tostring(item.id or "")] = true end
+	end
+	local excess, kept = #N.seenList - N.maxSeen, {}
+	for _, id in ipairs(N.seenList) do
+		if excess > 0 and not live[id] then
+			excess = excess - 1
+			N.seen[id] = nil
+		else
+			kept[#kept + 1] = id
+		end
+	end
+	if #kept == #N.seenList then return end
+	N.seenList = kept
+	A.extra.announceSeen = kept
+	if A.touch then A.touch() end
 end
 
 local function clean(s)
@@ -131,6 +150,7 @@ function N.check(force)
 				A.extra.announceSeen = N.seenList
 				if A.touch then A.touch() end
 			end
+			pruneSeen(data.items)
 			return
 		end
 		local shown = 0
@@ -148,6 +168,7 @@ function N.check(force)
 				end
 			end
 		end
+		pruneSeen(data.items)
 	end)
 	N.busy = false
 	if not ok then warn("[Aether] announcements: " .. tostring(err)) end

@@ -1,6 +1,6 @@
 {
-  "rev": 87,
-  "build": "2026-12-26.87",
-  "notes": "Removed the update-pause notice from the main menu.",
+  "rev": 88,
+  "build": "2026-12-26.88",
+  "notes": "Old announcements no longer come back after 60 of them, and the update-pause notice is gone from the main menu.",
   "loader": "main.lua"
 }
