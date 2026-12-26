@@ -66,9 +66,9 @@ local FILES = {
 
 -- bumped whenever a push changes behaviour. Printed on load and shown in the
 -- window header, so "am I on the new build?" is a fact instead of a guess.
-local BUILD = "2026-12-24.86"
+local BUILD = "2026-12-26.87"
 -- monotonic: the updater compares rev, never the date string
-local REV = 86
+local REV = 87
 
 -- opt-in, for chasing a stale copy: set getgenv().AetherFresh = true before
 -- executing and every file is fetched with a unique URL, bypassing every cache

@@ -1,6 +1,6 @@
 {
-  "rev": 86,
-  "build": "2026-12-24.86",
-  "notes": "First-run fix: new users no longer receive every past announcement and the current release note on first execute; only notes published after they start using Aether are shown.",
+  "rev": 87,
+  "build": "2026-12-26.87",
+  "notes": "Removed the update-pause notice from the main menu.",
   "loader": "main.lua"
 }
